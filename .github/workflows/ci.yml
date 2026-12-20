@@ -90,9 +90,10 @@ jobs:
           db=$(find "$base" -name doneonce.db -path "*ohoro*" | head -1)
           echo "token file: $token1"; echo "database: $db"
           [ -n "$token1" ] && [ -n "$db" ] || { echo "The first start saved no token or database"; exit 1; }
-          sum1=$(shasum -a 256 "$token1" | cut -d' ' -f1)
+          sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+          sum1=$(sum "$token1")
           second=$(launch); echo "$second"; grep -q "SMOKE Home" <<< "$second"
-          sum2=$(shasum -a 256 "$token1" | cut -d' ' -f1)
+          sum2=$(sum "$token1")
           [ "$sum1" = "$sum2" ] || { echo "The access token changed between starts"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
