@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { outbox } from "@/db/schema";
 import { getReview, hashContent } from "@/lib/store";
-import { dropUnsent, messageHash, sendApproved } from "@/lib/email/outbox";
+import { check, dropUnsent, messageHash, sendApproved } from "@/lib/email/outbox";
 import { jsonError, messageOf } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +20,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
 
   try {
     const message = { to: review.recipient ?? "", subject: p.subject ?? "", body: p.body ?? "", attachment: p.attachments?.[0]?.label ?? null };
+    check(message); // the same address, subject and body rules as the Email page
     const contentHash = messageHash(message); // the attachment must be a file you uploaded
     let [row] = await db.select().from(outbox).where(eq(outbox.reviewId, id)).limit(1);
     if (row && !["failed", "approved"].includes(row.status)) return jsonError(`This draft was already queued (${row.status}). See the Email page.`, 409);

@@ -12,7 +12,7 @@ process.env.DONEONCE_DB = join(dir, "doneonce.db");
 
 const spec = (name: string) => ({
   schemaVersion: 1, id: name, version: 1, name, description: "", allowedOrigins: ["http://127.0.0.1:3100"], inputs: [],
-  steps: [{ id: "a", kind: "navigate", label: "Open", sideEffect: "read" }],
+  steps: [{ id: "a", kind: "navigate", label: "Open", sideEffect: "read", locators: [{ strategy: "url", value: "http://127.0.0.1:3100/portal" }] }],
 });
 
 const names = async (file: string) => {
@@ -60,6 +60,22 @@ describe("backup and restore", () => {
     await db.run(sql.raw("DROP TRIGGER evil"));
     await assert.rejects(stageRestore(bad), /not from Dohoro/);
     assert.equal(restorePending(), true, "an earlier good restore is not destroyed by a bad upload");
+
+    // A workflow that is not a valid workflow is refused too, whatever else the backup holds.
+    const { workflowVersions } = await import("../src/db/schema");
+    const [version] = await db.select().from(workflowVersions);
+    const goodSpec = version!.spec;
+    await db.update(workflowVersions).set({ spec: { junk: true } as never }).where(sql.raw(`id = '${version!.id}'`));
+    const crafted = await createBackup();
+    await db.update(workflowVersions).set({ spec: goodSpec }).where(sql.raw(`id = '${version!.id}'`));
+    await assert.rejects(stageRestore(crafted), /not from Dohoro/);
+
+    // A message that went, or may have gone, cannot be removed and sent a second time.
+    const { outbox } = await import("../src/db/schema");
+    const { removeDraft } = await import("../src/lib/email/outbox");
+    const [sent] = await db.insert(outbox).values({ to: "a@example.com", subject: "S", body: "B", attachment: null, reviewId: "r1", contentHash: "h", approvedHash: "h", status: "sent" }).returning();
+    await assert.rejects(removeDraft(sent!.id), /kept to prevent a second send/);
+    await db.delete(outbox).where(sql.raw(`id = '${sent!.id}'`));
     rmSync(pendingDir(), { recursive: true, force: true });
     await db.run(sql.raw("DELETE FROM workflows"));
     void getWorkflow;

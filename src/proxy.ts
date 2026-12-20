@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -13,6 +13,7 @@ const OPEN_PATHS = /^\/api\/health$/;
 const LIMITS: { path: RegExp; max: number }[] = [
   { path: /^\/api\/recordings\/pair$/, max: 20 }, // guessing a pairing code
   { path: /^\/api\/(send|deliver|erase|ai)$/, max: 30 },
+  { path: /^\/api\/inbox\/[^/]+\/(send|deliver)$/, max: 30 },
   { path: /^\/api\/email$/, max: 120 },
   { path: /^\/api\/mcp$/, max: 600 },
 ];
@@ -49,7 +50,9 @@ export function proxy(req: NextRequest) {
   const token = process.env.DONEONCE_TOKEN;
   const sent = req.headers.get("authorization") ?? "";
   const wanted = `Bearer ${token ?? ""}`;
-  const authorised = Boolean(token) && sent.length === wanted.length && timingSafeEqual(Buffer.from(sent), Buffer.from(wanted));
+  // Compare fixed-length digests, so any header text (including odd characters) is safe to compare.
+  const digest = (v: string) => createHash("sha256").update(v).digest();
+  const authorised = Boolean(token) && timingSafeEqual(digest(sent), digest(wanted));
   const origin = req.headers.get("origin");
   if (req.method === "POST" && tooMany(pathname)) {
     return NextResponse.json({ error: "Too many requests. Wait a minute and try again." }, { status: 429, headers: { "Retry-After": "60" } });

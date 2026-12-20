@@ -6,7 +6,7 @@ import { limits } from "@/lib/settings";
 import { ATTACHMENT_INDEX } from "@/lib/portal/data";
 import { applyMapping, duplicateKeyFor, type MappingEntry } from "@/lib/preflight";
 import { startRun } from "@/lib/runtime/runner";
-import { validateRunInput } from "@/lib/validate";
+import { declaredOnly, validateRunInput } from "@/lib/validate";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +69,7 @@ export async function POST(req: Request) {
         workflowId: body.workflowId!,
         workflowVersion: spec.version,
         mode: "single",
-        input: { ...(body.input ?? {}), ...(body.simulate ? { __simulate: body.simulate } : {}) } as Record<string, unknown>,
+        input: { ...declaredOnly(spec, (body.input ?? {}) as Record<string, unknown>), ...(body.simulate ? { __simulate: body.simulate } : {}) } as Record<string, unknown>,
         source: body.source ?? "app",
       });
       await createStepRows(run.id, spec);

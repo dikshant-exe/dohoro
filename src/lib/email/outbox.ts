@@ -53,7 +53,7 @@ export function messageHash(m: Message): string {
   return createHash("sha256").update(JSON.stringify([m.to, m.subject, m.body, m.attachment, file])).digest("hex");
 }
 
-function check(m: Message) {
+export function check(m: Message) {
   if (!EMAIL_RE.test(m.to)) throw new Error(`"${m.to}" is not one valid email address.`);
   if (!m.subject.trim() || /[\r\n]/.test(m.subject)) throw new Error("The subject must be one non-empty line.");
   if (!m.body.trim()) throw new Error("The message is empty.");
@@ -154,6 +154,9 @@ export async function dropUnsent(reviewId: string) {
 }
 
 export async function removeDraft(id: string) {
+  // A message that went, or may have gone, is kept as the record that stops a second send.
+  const [row] = await db.select().from(outbox).where(eq(outbox.id, id));
+  if (row?.reviewId && ["sent", "uncertain"].includes(row.status)) throw new Error("This message was sent or may have been sent, so it is kept to prevent a second send.");
   await db.delete(outbox).where(and(eq(outbox.id, id), ne(outbox.status, "sending")));
 }
 

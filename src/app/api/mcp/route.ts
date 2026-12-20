@@ -5,7 +5,7 @@ import { jsonError, messageOf, readJson } from "@/lib/api";
 import { parseCsv, preflight } from "@/lib/csv";
 import { applyMapping, duplicateKeyFor, type MappingEntry } from "@/lib/preflight";
 import { ATTACHMENT_INDEX } from "@/lib/portal/data";
-import { validateRunInput } from "@/lib/validate";
+import { declaredOnly, validateRunInput } from "@/lib/validate";
 import { allowed, audit, recentAudit } from "@/lib/mcp-audit";
 import { limits } from "@/lib/settings";
 import { agentForToken, AGENT_PREFIX } from "@/lib/agents";
@@ -90,7 +90,8 @@ async function callTool(name: string, args: Record<string, unknown>, agentId?: s
         name: spec.name,
         description: spec.description,
         allowedOrigins: spec.allowedOrigins,
-        inputs: spec.inputs,
+        // What you typed while teaching (examples) stays on this computer, as it does in an export.
+        inputs: spec.inputs.map(({ example: _e, csvColumn: _c, help: _h, ...rest }) => rest),
         steps: spec.steps.map((s) => ({ id: s.id, kind: s.kind, label: s.label, sideEffect: s.sideEffect, excluded: s.excluded })),
         review: spec.review,
         outputs: spec.outputs,
@@ -162,7 +163,7 @@ async function callTool(name: string, args: Record<string, unknown>, agentId?: s
 
       const issues = validateRunInput(spec, inputs);
       if (issues.length) throw new Error(`Invalid inputs: ${issues.map((i) => i.message).join(" ")}`);
-      const run = await createRun({ workflowId, workflowVersion: spec.version, mode: "single", input: inputs, source: "mcp", agentId, status: "queued" });
+      const run = await createRun({ workflowId, workflowVersion: spec.version, mode: "single", input: declaredOnly(spec, inputs), source: "mcp", agentId, status: "queued" });
       await createStepRows(run.id, spec);
       return {
         runId: run.id,
@@ -234,7 +235,7 @@ export async function POST(req: Request) {
 
   try {
     if (rpc.method === "initialize") {
-      return respond({ protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "dohoro", version: "0.8.6" } });
+      return respond({ protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "dohoro", version: "0.9.0" } });
     }
     if (rpc.method === "notifications/initialized") return respond({});
     if (rpc.method === "tools/list") return respond({ tools: TOOLS.filter((t) => allowed(t.name, agent)) });

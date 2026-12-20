@@ -46,6 +46,21 @@ describe("hostile input", () => {
     assert.equal((await fetch(`${BASE}/portal`, { headers: marked })).status, 200);
   });
 
+  it("answers an odd access token with a refusal, not a server error", async () => {
+    // Same length as the real token in characters, but longer in bytes.
+    const res = await fetch(`${BASE}/api/runs`, { method: "POST", headers: { authorization: "Bearer test-tok\u00e9n", "content-type": "application/json", origin: BASE }, body: "{}" });
+    assert.ok(res.status < 500, `got ${res.status}`);
+  });
+
+  it("makes typing into a shared workflow's pages ask first", () => {
+    const spec = shared("https://bank.example/", "https://bank.example", [
+      { id: "2", kind: "fill", label: "Amount", locators: [{ strategy: "label", value: "Amount" }], approval: false, bindings: [{ value: "{{amount}}", input: "amount", transform: "none" }] },
+    ]);
+    const out = hardenImported(spec as never, "3100");
+    assert.ok("spec" in out);
+    if ("spec" in out) assert.equal(out.spec.steps[1]!.approval, true);
+  });
+
   it("does not let two steps share one approval", async () => {
     const twin = { id: "2", kind: "click", label: "Next", locators: [{ strategy: "text", value: "Next" }] };
     const res = await send("/api/workflows", shared("https://bank.example/", "https://bank.example", [twin, twin]));

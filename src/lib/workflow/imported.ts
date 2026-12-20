@@ -54,7 +54,8 @@ export function hardenImported(spec: WorkflowSpec, ownPort: string): { spec: Wor
       steps: sampleOnly
         ? spec.steps
         : spec.steps.map((s) =>
-            ["click", "press", "select", "upload", "download", "draft", "drag"].includes(s.kind)
+            // Typing into a page a stranger chose can hand your data to that page, so it asks too.
+            ["click", "press", "select", "upload", "download", "draft", "drag", "fill"].includes(s.kind)
               ? {
                   ...s,
                   kind: s.kind === "draft" ? ("click" as const) : s.kind,

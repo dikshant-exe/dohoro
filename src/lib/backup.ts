@@ -5,6 +5,8 @@ import { createClient } from "@libsql/client";
 import { db } from "@/db";
 import { sql } from "drizzle-orm";
 import { dataDir } from "@/lib/paths";
+import { validateSpec } from "@/lib/workflow/schema";
+import { hardenImported } from "@/lib/workflow/imported";
 import { pendingDir as pending } from "@/lib/restore";
 
 /**
@@ -85,7 +87,7 @@ function parse(blob: Buffer): Entry[] {
  * A backup is untrusted input: it is checked like an imported package, and nothing in it
  * arrives already approved. Everything must be reviewed again here.
  */
-export async function stageRestore(blob: Buffer): Promise<{ workflows: number; files: number }> {
+export async function stageRestore(blob: Buffer, ownPort = process.env.DONEONCE_PORT ?? "3000"): Promise<{ workflows: number; files: number }> {
   const entries = parse(blob);
   const finalDir = pending();
   const dir = `${finalDir}.new`;
@@ -105,16 +107,19 @@ export async function stageRestore(blob: Buffer): Promise<{ workflows: number; f
     // Nothing approved travels with a backup.
     const versions = await client.execute("SELECT id, spec FROM workflow_versions");
     for (const row of versions.rows) {
-      let spec: { provenance?: { reviewedAt?: unknown } };
+      // Every stored workflow is checked and hardened like an imported one: a crafted backup
+      // cannot bring in an unchecked workflow, a hostile pattern, or steps that skip approval.
+      let raw: unknown;
       try {
-        spec = JSON.parse(String(row[1]));
+        raw = JSON.parse(String(row[1]));
       } catch {
         throw new Error("spec");
       }
-      if (spec && typeof spec === "object" && spec.provenance && typeof spec.provenance === "object") {
-        delete spec.provenance.reviewedAt;
-        await client.execute({ sql: "UPDATE workflow_versions SET spec = ? WHERE id = ?", args: [JSON.stringify(spec), row[0] as string] });
-      }
+      const checked = validateSpec(raw);
+      if (!checked.ok) throw new Error("spec");
+      const safe = hardenImported(checked.spec, ownPort);
+      if ("error" in safe) throw new Error("spec");
+      await client.execute({ sql: "UPDATE workflow_versions SET spec = ? WHERE id = ?", args: [JSON.stringify(safe.spec), row[0] as string] });
     }
     await client.execute("UPDATE review_items SET status = 'pending', approved_hash = NULL, decided_at = NULL WHERE status = 'approved'");
     await client.execute("UPDATE outbox SET status = 'draft', approved_hash = NULL WHERE status = 'approved'");

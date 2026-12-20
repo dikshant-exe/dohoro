@@ -95,6 +95,10 @@ function lockDown(contents) {
   contents.on("will-navigate", (event, url) => {
     if (!isOurs(url)) event.preventDefault();
   });
+  // A redirect must not carry the window somewhere else either.
+  contents.on("will-redirect", (event, url) => {
+    if (!isOurs(url)) event.preventDefault();
+  });
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();

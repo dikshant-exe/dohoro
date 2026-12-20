@@ -48,7 +48,7 @@
     "tsx": "^4.23.15",
     "typescript": "5.9.3"
   },
-  "version": "0.8.6",
+  "version": "0.9.0",
   "description": "Show a browser task once, then repeat it for a whole list. Runs on your computer.",
   "author": "dikshant-exe",
   "main": "electron/main.cjs",
