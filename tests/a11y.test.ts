@@ -50,6 +50,37 @@ describe("accessibility", () => {
     if (runId) assert.deepEqual(await scan(`/runs/${runId}`), []);
   });
 
+  it("runs scripts only with the request's one-time number, and nothing is blocked on any page", async () => {
+    const policy = async () => {
+      const res = await fetch(BASE + "/library", { headers: { authorization: "Bearer test-token" } });
+      const csp = res.headers.get("content-security-policy") ?? "";
+      const html = await res.text();
+      return { csp, html };
+    };
+    const one = await policy();
+    const two = await policy();
+    const nonce = /'nonce-([^']+)'/.exec(one.csp)?.[1];
+    assert.ok(nonce, "the policy carries a one-time number");
+    assert.ok(!/script-src[^;]*unsafe-inline/.test(one.csp), "inline scripts are not allowed in general");
+    assert.notEqual(nonce, /'nonce-([^']+)'/.exec(two.csp)?.[1], "a new number for every request");
+    const inline = [...one.html.matchAll(/<script(?![^>]*\bsrc=)([^>]*)>/g)];
+    assert.ok(inline.length > 0, "the page has inline scripts");
+    for (const tag of inline) assert.ok(tag[1]!.includes(`nonce="${nonce}"`), `inline script without the number: <script${tag[1]}>`);
+
+    // In a real browser: no script is blocked and the page still comes alive.
+    const problems: string[] = [];
+    page.on("console", (m) => /Content Security Policy|Refused to/i.test(m.text()) && problems.push(m.text()));
+    page.on("pageerror", (e) => problems.push(String(e)));
+    for (const path of ["/", "/teach", "/library", "/runs", "/inbox", "/email", "/settings", "/portal"]) {
+      await page.goto(BASE + path, { waitUntil: "networkidle" });
+    }
+    await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
+    await page.getByRole("heading", { name: "Safety limits" }).waitFor(); // drawn by scripts after loading
+    assert.deepEqual(problems, []);
+    page.removeAllListeners("console");
+    page.removeAllListeners("pageerror");
+  });
+
   it("offers a skip link first, and it moves focus to the content", async () => {
     await page.goto(BASE + "/library");
     await page.keyboard.press("Tab");

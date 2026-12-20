@@ -36,7 +36,7 @@ const refuse = (status: number, error: string) => NextResponse.json({ error }, {
  *  - a browser write must come from this app's own origin;
  *  - a non-browser write (curl, MCP clients, scripts) needs DONEONCE_TOKEN.
  */
-export function proxy(req: NextRequest) {
+function gate(req: NextRequest) {
   const host = req.headers.get("host") ?? "";
   if (!LOOPBACK.has(host.replace(/:\d+$/, ""))) return refuse(403, "Dohoro only answers on localhost.");
 
@@ -72,4 +72,40 @@ export function proxy(req: NextRequest) {
 
   if (authorised) return NextResponse.next();
   return refuse(401, "Send 'Authorization: Bearer <DONEONCE_TOKEN>' for requests made outside the app.");
+}
+
+/**
+ * Scripts may run only if they carry this request's one-time number, so injected markup cannot
+ * run code. Nothing is loaded from the internet and no other site may frame the app.
+ */
+export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV === "development") {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "connect-src 'self'",
+  ].join("; ");
+}
+
+export function proxy(req: NextRequest) {
+  const response = gate(req);
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const policy = contentSecurityPolicy(nonce);
+  // A refusal, or a request that is not a page, only needs the header.
+  if (!response.headers.has("x-middleware-next") || req.nextUrl.pathname.startsWith("/api/")) {
+    response.headers.set("Content-Security-Policy", policy);
+    return response;
+  }
+  // A page: hand the number to Next.js so it puts it on its own scripts.
+  const headers = new Headers(req.headers);
+  headers.set("x-nonce", nonce);
+  headers.set("content-security-policy", policy);
+  const next = NextResponse.next({ request: { headers } });
+  next.headers.set("Content-Security-Policy", policy);
+  return next;
 }

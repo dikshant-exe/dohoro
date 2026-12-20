@@ -19,8 +19,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
@@ -37,8 +37,8 @@ jobs:
     env:
       HAS_CERT: ${{ secrets.CSC_LINK != '' || secrets.WIN_CSC_LINK != '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
       # Unsigned build, used whenever no signing certificate is stored in the repository's secrets.
@@ -66,6 +66,21 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      # The packaged app must have its risky Electron switches turned off.
+      - name: Check Electron fuses
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) app=$(ls -d release/win-unpacked/Dohoro.exe) ;;
+            macOS) app=$(ls -d release/mac*/Dohoro.app | head -1) ;;
+            Linux) app=$(ls -d release/linux-unpacked/dohoro) ;;
+          esac
+          out=$(npx --yes @electron/fuses@1 read --app "$app")
+          echo "$out"
+          grep -E "RunAsNode is Disabled" <<< "$out"
+          grep -E "EnableNodeOptionsEnvironmentVariable is Disabled" <<< "$out"
+          grep -E "EnableNodeCliInspectArguments is Disabled" <<< "$out"
+          grep -E "OnlyLoadAppFromAsar is Enabled" <<< "$out"
       # Start the packaged app twice. The second start must find what the first one saved.
       - name: Start the packaged app, close it, start it again
         shell: bash
@@ -95,7 +110,7 @@ jobs:
           second=$(launch); echo "$second"; grep -q "SMOKE Home" <<< "$second"
           sum2=$(sum "$token1")
           [ "$sum1" = "$sum2" ] || { echo "The access token changed between starts"; exit 1; }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: installers-${{ matrix.os }}
           path: |
@@ -109,10 +124,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { path: files, merge-multiple: true }
       # The same checksum and bill-of-materials steps the release uses, then checked again.
       - run: |

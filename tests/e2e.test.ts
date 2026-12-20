@@ -402,4 +402,27 @@ describe("flagship local demonstration", { timeout: 300_000 }, () => {
     assert.equal((await post({ origin: "http://localhost:9999" })).status, 403);
   });
 
+
+  it("approving a draft approves the exact attached file, not whatever has that name later", async () => {
+    const inbox = await api("/api/inbox");
+    const review = (inbox.json.reviews ?? inbox.json.items ?? inbox.json).find((r: any) => r.runId === runId && r.kind !== "structured-change" && r.payload?.attachments?.[0]?.label);
+    assert.ok(review, "a draft with an attachment exists");
+    const label = review.payload.attachments[0].label as string;
+    const upload = async (text: string) => {
+      const form = new FormData();
+      form.append("file", new File([text], label, { type: "application/pdf" }));
+      const res = await fetch(`${BASE}/api/files`, { method: "POST", headers: { authorization: `Bearer ${process.env.DONEONCE_TOKEN ?? "test-token"}` }, body: form });
+      assert.equal(res.status, 200, await res.clone().text());
+    };
+    await upload("the file you reviewed");
+    const approved = await api(`/api/inbox/${review.id}`, { method: "POST", body: JSON.stringify({ action: "approve" }) });
+    assert.equal(approved.status, 200, JSON.stringify(approved.json));
+    const after = (await api("/api/inbox")).json;
+    const row = (after.reviews ?? after.items ?? after).find((r: any) => r.id === review.id);
+    assert.match(row.payload.approvedFileHash, /^[0-9a-f]{64}$/, "the approved file is remembered");
+    await upload("a different file with the same name");
+    const sent = await api(`/api/inbox/${review.id}/send`, { method: "POST", body: "{}" });
+    assert.equal(sent.status, 409);
+    assert.match(sent.json.error, /not the one you approved/);
+  });
 });

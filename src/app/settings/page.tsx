@@ -31,7 +31,9 @@ export default function SettingsPage() {
   const [signIns, setSignIns] = useState<string>("none");
   const [storage, setStorage] = useState<{ protected: boolean; reason: string } | null>(null);
 
-  const apply = (d: { agents?: typeof agents; limits?: { emailsPerDay: number; maxRows: number }; mcp?: { read: boolean; prepare: boolean; cancel: boolean }; signIns?: string; storage?: { protected: boolean; reason: string }; doNotEmail?: string[]; smtp: (typeof EMPTY_SMTP & { hasPassword: boolean }) | null; ai: (typeof EMPTY_AI & { hasKey: boolean }) | null }) => {
+  const [damaged, setDamaged] = useState(false);
+  const apply = (d: { damaged?: boolean; agents?: typeof agents; limits?: { emailsPerDay: number; maxRows: number }; mcp?: { read: boolean; prepare: boolean; cancel: boolean }; signIns?: string; storage?: { protected: boolean; reason: string }; doNotEmail?: string[]; smtp: (typeof EMPTY_SMTP & { hasPassword: boolean }) | null; ai: (typeof EMPTY_AI & { hasKey: boolean }) | null }) => {
+    setDamaged(Boolean(d.damaged));
     setStorage(d.storage ?? null);
     setSignIns(d.signIns ?? "none");
     if (d.mcp) setMcp(d.mcp);
@@ -66,6 +68,17 @@ export default function SettingsPage() {
 
   return (
     <main className="max-w-2xl space-y-6 pt-6">
+      {damaged && (
+        <div role="alert" className="rounded-md border border-[var(--warn)] p-4 text-sm">
+          <p className="font-medium">Your settings file was damaged, so Dohoro started again with empty settings.</p>
+          <p className="mt-1 text-[var(--ink-soft)]">
+            Your do-not-email list, safety limits, agent permissions and mail and AI details were reset. Sending email stays off until you check them below and confirm. The damaged file was kept next to your data.
+          </p>
+          <div className="mt-3">
+            <Btn onClick={() => save({ action: "ack-damaged" })}>I have checked my settings</Btn>
+          </div>
+        </div>
+      )}
       <div>
         <h1 className="text-2xl font-semibold">Settings</h1>
         {storage && (

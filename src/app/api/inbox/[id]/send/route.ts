@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { outbox } from "@/db/schema";
 import { getReview, hashContent } from "@/lib/store";
-import { check, dropUnsent, messageHash, sendApproved } from "@/lib/email/outbox";
+import { attachmentHash, check, dropUnsent, messageHash, sendApproved } from "@/lib/email/outbox";
 import { jsonError, messageOf } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +16,13 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const p = review.payload as { subject?: string; body?: string; attachments?: { label: string }[] };
   const hash = hashContent({ to: review.recipient ?? null, subject: p.subject ?? null, body: p.body ?? null, attachments: p.attachments ?? null });
   if (review.status !== "approved" || review.approvedHash !== hash) return jsonError("Approve this draft first.", 409);
+  const attached = p.attachments?.[0]?.label;
+  if (attached) {
+    const approvedFile = (review.payload as { approvedFileHash?: string | null }).approvedFileHash;
+    if (!approvedFile || approvedFile !== attachmentHash(attached)) {
+      return jsonError("The attached file is not the one you approved (it changed, is missing, or the draft was approved before files were checked). Approve this draft again.", 409);
+    }
+  }
   if ((p.attachments?.length ?? 0) > 1) return jsonError("Only one attachment per email is supported.");
 
   try {

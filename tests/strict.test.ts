@@ -123,6 +123,22 @@ describe("saved passwords", () => {
     delete process.env.DONEONCE_KEY;
   });
 
+  it("a damaged settings file turns sending off until you confirm", async () => {
+    const { writeFileSync, existsSync } = await import("node:fs");
+    const { settingsDamaged, acknowledgeDamaged } = await import("../src/lib/settings");
+    const { sendApproved } = await import("../src/lib/email/outbox");
+    const dir = mkdtempSync(join(tmpdir(), "dmg-"));
+    process.env.DONEONCE_DATA = dir;
+    writeFileSync(join(dir, "settings.json"), '{"doNotEmail": ["a@example.com"');
+    assert.deepEqual(readSettings(), {}, "starts clean");
+    assert.equal(settingsDamaged(), true);
+    assert.equal(publicSettings().damaged, true);
+    await assert.rejects(sendApproved(), /damaged/);
+    assert.ok(existsSync(join(dir, "settings.json.damaged")), "the damaged file is kept");
+    acknowledgeDamaged();
+    assert.equal(settingsDamaged(), false);
+  });
+
   it("are not wiped by an unrelated save while the key is missing or wrong", () => {
     process.env.DONEONCE_DATA = mkdtempSync(join(tmpdir(), "vault-"));
     process.env.DONEONCE_KEY = Buffer.alloc(32, 7).toString("base64");

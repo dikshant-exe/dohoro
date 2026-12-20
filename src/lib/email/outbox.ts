@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { outbox } from "@/db/schema";
 import { parseCsv } from "@/lib/csv";
 import { userFile } from "@/lib/files";
-import { doNotEmail, limits } from "@/lib/settings";
+import { doNotEmail, limits, settingsDamaged } from "@/lib/settings";
 import { definitelyNotSent, mailSettings, transportFor } from "@/lib/email/smtp";
 
 /** Most emails in one list. Providers also cap what one account may send per day (the setting below). */
@@ -45,6 +45,15 @@ function fileBytes(name: string): Buffer {
   const path = userFile(name);
   if (!path) throw new Error(`There is no uploaded file called "${name}".`);
   return readFileSync(path);
+}
+
+/** The fingerprint of an uploaded file's contents, or null if there is no such file. */
+export function attachmentHash(name: string): string | null {
+  try {
+    return createHash("sha256").update(fileBytes(name)).digest("hex");
+  } catch {
+    return null;
+  }
 }
 
 /** What an approval covers: the address, the words and the exact file. */
@@ -174,6 +183,9 @@ export async function clearSent() {
 
 /** Send every approved email, one at a time, never twice. */
 export async function sendApproved(ids?: string[]) {
+  if (settingsDamaged()) {
+    throw new Error("Your settings file was damaged and has been reset, which also emptied your do-not-email list. Open Settings, check it, and confirm before any email is sent.");
+  }
   if (state.__doneonceSending) throw new Error("Already sending. Wait for it to finish.");
   state.__doneonceSending = true;
   state.__doneonceStop = false;

@@ -299,6 +299,13 @@ export async function getReview(id: string) {
  * Approval binds to the exact content hash that was reviewed.
  * Editing the payload recomputes the hash and invalidates any prior approval.
  */
+/** Remembers which exact file was attached when the draft was approved. It is not part of the content hash. */
+export async function recordApprovedFile(id: string, fileHash: string | null) {
+  const row = await getReview(id);
+  if (!row) return;
+  await db.update(reviewItems).set({ payload: { ...(row.payload as Record<string, unknown>), approvedFileHash: fileHash } }).where(eq(reviewItems.id, id));
+}
+
 export async function decideReview(id: string, decision: "approve" | "reject" | "edit", payload?: Record<string, unknown>) {
   const row = await getReview(id);
   if (!row) throw new Error("Review item not found");

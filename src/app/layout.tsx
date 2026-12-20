@@ -4,6 +4,9 @@ import Agree from "@/components/Agree";
 import Nav from "@/components/Nav";
 import "./globals.css";
 
+// Every page is built for each request so Next.js can put that request's one-time number on its scripts.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Dohoro",
   description: "Show a browser task once, then repeat it for a whole list. Runs on your computer.",

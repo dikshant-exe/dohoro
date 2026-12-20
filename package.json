@@ -7,7 +7,7 @@
     "start": "next start -H 127.0.0.1",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/unit.test.ts tests/strict.test.ts tests/backup.test.ts",
+    "test": "tsx --test tests/unit.test.ts tests/strict.test.ts tests/backup.test.ts tests/workflows.test.ts",
     "test:e2e": "tsx --test --test-concurrency=1 tests/e2e.test.ts",
     "test:extension": "tsx --test tests/extension.test.ts",
     "db:generate": "drizzle-kit generate",
@@ -87,6 +87,13 @@
       }
     ],
     "npmRebuild": false,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "grantFileProtocolExtraPrivileges": false,
+      "onlyLoadAppFromAsar": true
+    },
     "win": {
       "target": [
         "nsis",

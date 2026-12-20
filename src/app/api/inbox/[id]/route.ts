@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { dropUnsent } from "@/lib/email/outbox";
-import { decideReview, getRun, getReview, listReviews, patchBatchItem, patchRun } from "@/lib/store";
+import { attachmentHash, dropUnsent } from "@/lib/email/outbox";
+import { decideReview, recordApprovedFile, getRun, getReview, listReviews, patchBatchItem, patchRun } from "@/lib/store";
 import { startRun } from "@/lib/runtime/runner";
 import { jsonError, messageOf, readJson } from "@/lib/api";
 
@@ -32,6 +32,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return jsonError("That run was cancelled, so there is nothing to approve.", 409);
     }
     const updated = await decideReview(id, action, body.payload);
+    // Approving a draft with a file approves that exact file, not whatever has that name later.
+    if (action === "approve" && updated.kind !== "structured-change") {
+      const label = (updated.payload as { attachments?: { label?: string }[] }).attachments?.[0]?.label;
+      if (label) await recordApprovedFile(id, attachmentHash(label));
+    }
     // 3. A changed or rejected draft must not stay queued as an email.
     if (action !== "approve") await dropUnsent(id);
 
