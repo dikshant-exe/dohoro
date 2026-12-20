@@ -1,0 +1,26 @@
+# Release blockers and external dependencies
+
+This lists everything that stops Dohoro from being called 1.0.0, why, and the exact action that clears it. Nothing here is hidden or downgraded. "Engineering" means code I can change; "External" means it needs your account, hardware, money or decision.
+
+## Engineering blockers
+None known that are critical or high. Open lower-severity items are listed in `SECURITY_AUDIT.md` ("Not fixed, with reasons") and `ULTIMATE_PRODUCT_AUDIT.md`.
+
+## External dependencies
+
+| # | What | Why it blocks | Exact action to clear it |
+|---|---|---|---|
+| 1 | Real mail provider test | Email has only ever been tested against a local test mail server | Settings, Email, enter your provider's SMTP details with an app password, press "Test sign-in", then "Email myself a test". Report the result. |
+| 2 | Real AI provider test | AI has only been tested against a stand-in server | Settings, AI, enter an endpoint, model and key. Use "Draft with AI" and "Explain this workflow". Report the result. Do not paste the key in chat. |
+| 3 | Real website test | Only the sample portal and local test sites are tested | Pick a site you may automate, with a throwaway login. Record, review, run once, run a short CSV. |
+| 4 | Real MCP client test | Only scripted JSON-RPC calls are tested | Create an agent key, point your client at `http://127.0.0.1:47821/api/mcp` (see `GUIDE_MCP.md`), list workflows and prepare a run. |
+| 5 | Installed-app tests on real machines | CI builds installers on Windows, both Mac types and Linux and starts the packaged app twice (checks that saved data survives), but nobody has used an installed copy, upgraded it or uninstalled it | Install from the release candidate artifacts, run the sample portal task, quit, reopen, upgrade over an older version, uninstall. |
+| 6 | Branded Chrome and Edge | Tests use the bundled Chromium | Run one workflow with Chrome installed and one with only Edge installed. |
+| 7 | Windows signing certificate | Installers are unsigned, so Windows shows a warning | Buy a code-signing certificate. Add repository secrets `WIN_CSC_LINK` (base64 or URL of the .pfx) and `WIN_CSC_KEY_PASSWORD`. The workflows then sign automatically. |
+| 8 | Apple Developer ID and notarization | Same on Mac | Join the Apple Developer Program. Add secrets `CSC_LINK`, `CSC_KEY_PASSWORD` (Developer ID Application certificate as .p12), `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`. Notarization runs automatically when `APPLE_TEAM_ID` is set. Not yet exercised because no secrets exist. |
+| 9 | Legal review | Terms and privacy text has not been read by a lawyer | Have a qualified lawyer review `docs/terms.html`, `docs/privacy.html` and `src/lib/legal.ts`. Questions for them: liability wording, the sending-email-to-third-parties responsibilities, privacy law that applies where you operate, and the licence. |
+| 10 | GitHub Pages, description, topics, social preview | The GitHub API refuses these from this environment (checked: the repository reports Pages off and no description) | Settings, Pages: deploy from branch `main`, folder `/docs`. Settings, General: add description and topics; upload `docs/og.png` as the social preview. |
+| 11 | Release approval | You asked that nothing is merged or published without your approval | Review the pull request. Merging to `main` publishes the release automatically. |
+| 12 | Dependency update pull requests | Several automated dependency pull requests are open on GitHub | Decide on each one. They are separate from this release branch. |
+
+## Not built, on purpose
+Gmail, Outlook, Sheets, Slack and Notion integrations; schedules that run while the app is closed; failure notifications; automatic updates. Each would need accounts, a background service or an update server that cannot be honestly tested here. The app marks them unsupported.

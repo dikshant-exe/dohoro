@@ -18,6 +18,10 @@ Audited on branch `release/dohoro-v1`, starting from `main` at v0.8.6 (commit b5
 | 6 | Low | `docs/CHECKLIST.md` was out of date. | Read in full | Fixed in 0.8.6. |
 | 7 | Correction | An earlier status message said the legal pages had no contact method. That was wrong: they point to the repository's Issues page (`CONTACT_URL` in `src/lib/legal.ts`). | `src/lib/legal.ts`, `docs/terms.html` | Corrected. A dedicated email address would still be better for security reports; that is the owner's choice. |
 
+| 8 | Medium | Header-only and binary CSV files were accepted and created empty runs. | `tests/errors.test.ts` ("broken CSV files") failed before the fix | Fixed in the web and MCP routes. |
+| 9 | Medium | Restored backups skipped the import checks. | Second security review | Fixed. See `SECURITY_AUDIT.md`. |
+| 10 | Low | CI never ran on branches, so installers and the packaged app were only checked after merging to `main`. | `.github/workflows` | Added `ci.yml` (never publishes). |
+
 ## Subsystem review
 
 | Area | What exists | Verified by | Gaps |

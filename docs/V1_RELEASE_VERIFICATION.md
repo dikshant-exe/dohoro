@@ -1,20 +1,20 @@
 # 1.0.0 release verification
 
-**Verdict: Dohoro is not ready to be called 1.0.0.** The software itself passes every automated check available here, but several acceptance criteria can only be met with real accounts, real hardware or paid certificates, and none of that has happened. Calling it 1.0.0 now would claim more than has been verified. Recommended label for the next public release: **0.9.0 (release candidate)**, with 1.0.0 after the owner steps in `RELEASE_CHECKLIST.md`.
+**Verdict: Dohoro is not ready to be called 1.0.0.** The software itself passes every automated check available here, but several acceptance criteria can only be met with real accounts, real hardware or paid certificates, and none of that has happened. Calling it 1.0.0 now would claim more than has been verified. The version on this branch is already **0.9.0 (release candidate)**. 1.0.0 should follow only after the owner steps in `RELEASE_CHECKLIST.md`.
 
-Branch: `release/dohoro-v1`, from `main` at v0.8.6. Nothing has been merged to `main` or published from this branch.
+Version under test: 0.9.0 (release candidate). Branch: `release/dohoro-v1`, from `main` at v0.8.6. Pull request: #8 (draft). Nothing has been merged to `main` or published from this branch.
 
 ## Results actually obtained on this branch
 
 | Check | Result |
 |---|---|
-| `npm run test:all` (type check, lint, unit, security, backup, MCP, import/export, email, errors, hostile, downloads, browser engine, accessibility, UI, schedule, end to end) | 14 groups run, **163 tests passed, 0 failed** (sum of each group's `# pass` line; every group reported `# fail 0`) |
+| `npm run test:all` (type check, lint, unit, security, backup, MCP, import/export, email, errors, hostile, downloads, browser engine, accessibility, UI, schedule, end to end) | 14 groups run, **167 tests passed, 0 failed** (sum of each group's `# pass` line; every group reported `# fail 0`) |
 | Type check (`tsc --noEmit`) | Clean |
 | Lint | 0 errors, 1 warning (`react-hooks/exhaustive-deps` in `src/app/settings/page.tsx`) |
 | Production build | Succeeded (part of `test:all`) |
 | `npm audit --omit=dev` | 0 vulnerabilities |
 | `npm audit` (including build tools) | 2 moderate advisories in `esbuild` (via `drizzle-kit`) and `glob` (via `electron-builder`); not shipped; fixes are breaking upgrades, not applied |
-| Packaging on this branch | **Not run.** The release workflow runs only on `main`, so installers for this branch were not built. The same code path built and launch-tested installers for Windows, macOS (both chips) and Linux in the v0.8.x releases on `main`. |
+| Packaging on this branch | Built by the new CI workflow on GitHub runners (Windows, macOS Apple Silicon, macOS Intel, Linux). See the CI section below for the latest result. Nobody has installed or used a built copy by hand. |
 
 ## Acceptance criteria
 
@@ -36,8 +36,8 @@ Branch: `release/dohoro-v1`, from `main` at v0.8.6. Nothing has been merged to `
 | 14 | Backup and recovery work as documented | Met | `backup`. Backups and the database are not encrypted (documented). |
 | 15 | UI coherent and polished | Partly verified | Accessibility scan and UI tests pass. No user testing, no review by a designer. |
 | 16 | Production builds succeed | Met | Build step of `test:all`. |
-| 17 | Automated tests pass | Met | 163 of 163. |
-| 18 | Platform packaging checks pass | **Not met for this branch** | See above. |
+| 17 | Automated tests pass | Met | 167 of 167. |
+| 18 | Platform packaging checks pass | Automated checks only | CI builds all four installers, starts each packaged app twice and checks the saved token and database survive, and checks checksums and size. No physical install, upgrade or uninstall test. |
 | 19 | Documentation matches the product | Met as far as checked | Guides written from the code in this pass; error found and fixed while writing (AI helpers, button names). |
 | 20 | Legal and privacy limitations disclosed | Disclosed, **not reviewed by a lawyer** | Pages make no compliance claims. |
 | 21 | Known limitations published | Met | `CAPABILITIES.md`, guides, `ULTIMATE_PRODUCT_AUDIT.md`. |
@@ -56,3 +56,9 @@ Branch: `release/dohoro-v1`, from `main` at v0.8.6. Nothing has been merged to `
 
 ## Remaining manual tasks
 See `RELEASE_CHECKLIST.md`.
+
+## Second independent review
+A fresh reviewer found no critical or high issues and 11 lower ones; the practical ones are fixed (see `SECURITY_AUDIT.md`). Open items are listed there with reasons.
+
+## CI results
+Recorded in the pull request. At the time of writing, the earlier CI run on this branch passed the tests and the macOS and Linux builds; the Windows build failed only in the new restart check, because the script used a command Windows does not have (`shasum`). That was fixed in the next commit. The final result for the last commit is recorded below once it finishes.

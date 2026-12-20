@@ -28,6 +28,33 @@ Scope: the Dohoro source on branch `release/dohoro-v1` (from v0.8.6). Methods: r
 - The local service is protected by a token and loopback binding, not by encryption (plain HTTP on 127.0.0.1).
 - Exported workflow packages exclude credentials, sign-in state and run data.
 
+## Second independent review (0.9.0)
+
+A separate reviewer read the code without being told what the first review found. Result: no critical or high issues; 11 findings (2 medium, 9 low). Fixed in this release, each with a test where it can be tested:
+
+| Finding | Fix |
+|---|---|
+| Medium: an imported workflow could type your run values into a page of its own choosing with no prompt | Imported workflows that go beyond the sample portal now ask before every typing step too (`hostile.test.ts`) |
+| Medium: a restored backup skipped the import checks (unchecked specs, hostile patterns, steps without approval) | Every stored workflow in a backup is validated and hardened like an import; a backup holding an invalid workflow is refused (`backup.test.ts`) |
+| Agents could read the example values you typed while teaching, through `describe_workflow` | Examples, column names and help text are removed from agent replies, as in exports |
+| A non-ASCII token header could cause a server error | Tokens are compared as fixed-length digests (`hostile.test.ts`) |
+| Rate limits missed the inbox send routes | Added |
+| An already-sent email could be removed and sent again | Rows for sent or uncertain messages cannot be removed (`backup.test.ts`) |
+| The inbox send path skipped the address and subject checks | Same checks as the Email page |
+| Undeclared run inputs could reach steps unseen in approvals | Only declared inputs are kept |
+| Data folders were created with default permissions | Created private to the owner (mode 0700) |
+| Electron windows followed redirects | Redirects are locked to the local address like navigation |
+
+Not fixed, with reasons:
+- A damaged `settings.json` is set aside and replaced by defaults, which also clears the do-not-email list and limits. A fail-closed design needs a product decision (block sending until acknowledged).
+- Approval of an inbox email with an attachment covers the file's name, not its bytes at approval time; replacing the file in between (owner only) is not detected.
+- Electron fuses are not set (`RunAsNode` stays on); this needs a new build dependency and per-platform testing.
+- The page security policy still allows inline scripts (required by the framework's current setup).
+- Restore accepts archives that expand to about 500 MB.
+- Some error messages from the database or file system are shown as they are and may include local file paths.
+- The runner does not block a page from making its own network requests, and imported workflows may open private-network addresses after you review and approve them.
+- The first review's open items above still apply.
+
 ## Dependencies
 
 - `npm audit --omit=dev` (what ships in the app): 0 known vulnerabilities at the time of this pass.

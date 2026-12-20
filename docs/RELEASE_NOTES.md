@@ -1,3 +1,12 @@
+## New in 0.9.0 (release candidate)
+
+- **Large files:** a CSV of up to 5000 rows now saves reliably (before, anything over about 3000 rows failed). Header-only files and binary files are refused with a plain message.
+- **Security (second independent review):** restored backups are checked and hardened like imported workflows; imported workflows ask before typing into pages that are not the sample portal; agents no longer see example values from teaching; a sent email cannot be removed and sent again; odd access tokens get a refusal instead of an error; more routes are rate limited; only declared inputs reach a run; data folders are private to you; the desktop window blocks redirects. See `docs/SECURITY_AUDIT.md`.
+- **Checks:** a new CI workflow builds installers for Windows, both Mac types and Linux on every branch and pull request, starts each packaged app twice to prove saved data survives, and verifies checksums and the bill of materials. Signing and notarization are ready to switch on when certificates are added (see `docs/RELEASE_BLOCKERS.md`).
+- **Docs:** guides for workflows and CSV, email and AI, MCP, and development; product and security audits; release verification, checklist and blockers.
+- Repository renamed to `dohoro`; links and site metadata updated; `robots.txt` added.
+- Still unsigned and not tested against real mail or AI providers, real websites, or a real MCP client.
+
 ## New in 0.8.6
 
 - Documentation only: a launch checklist of the steps only the owner can do, and an up-to-date feature checklist. It also records that the legal pages still have no contact method, which the owner must add.
