@@ -61,4 +61,5 @@ See `RELEASE_CHECKLIST.md`.
 A fresh reviewer found no critical or high issues and 11 lower ones; the practical ones are fixed (see `SECURITY_AUDIT.md`). Open items are listed there with reasons.
 
 ## CI results
-Recorded in the pull request. At the time of writing, the earlier CI run on this branch passed the tests and the macOS and Linux builds; the Windows build failed only in the new restart check, because the script used a command Windows does not have (`shasum`). That was fixed in the next commit. The final result for the last commit is recorded below once it finishes.
+Recorded in the pull request. At the time of writing, the earlier CI run on this branch passed the tests and the macOS and Linux builds; the Windows build failed only in the new restart check, because the script used a command Windows does not have (`shasum`). That was fixed in the next commit. 
+**Result for commit d756459 (the 0.9.0 code, with all security fixes):** CI run 50608793491 succeeded: tests (full `test:all` plus `npm audit --omit=dev`), installer builds on Windows, macOS Apple Silicon, macOS Intel and Linux, the start-twice persistence check on each, and the integrity job (checksums verified, bill of materials valid, an installer of believable size for every platform). These were built on GitHub's machines; nobody installed them by hand, and they are unsigned.
