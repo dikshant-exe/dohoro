@@ -105,6 +105,7 @@ async function callTool(name: string, args: Record<string, unknown>, agentId?: s
       if (args.csv) {
         const parsed = parseCsv(String(args.csv));
         if (parsed.errors.length) throw new Error(`CSV invalid: ${parsed.errors[0]?.message}`);
+        if (parsed.rows.length === 0) throw new Error("The file has a header but no rows to run.");
         const maxRows = limits().maxRows;
         if (parsed.rows.length > maxRows) throw new Error(`That file has ${parsed.rows.length} rows. The limit is ${maxRows} at a time.`);
         const mapping = (args.mapping ?? {}) as Record<string, MappingEntry>;

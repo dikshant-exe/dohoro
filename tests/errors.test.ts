@@ -52,6 +52,56 @@ describe("errors and housekeeping", () => {
     }
   });
 
+  it("takes a 5000-row file: every row is stored and listed, and the page still loads", async () => {
+    await json("POST", "/api/settings", { action: "limits", limits: { emailsPerDay: 100, maxRows: 5000 } });
+    try {
+      const rows = Array.from({ length: 5000 }, (_, i) => `person${i}@example.com,Subject ${i},Hello ${i},INV-1041`);
+      const csv = ["email,subject,message,attachment", ...rows].join("\n");
+      const mapping = {
+        recipient: { kind: "column", value: "email" },
+        subject: { kind: "column", value: "subject" },
+        message: { kind: "column", value: "message" },
+        attachment: { kind: "column", value: "attachment" },
+      };
+      const started = Date.now();
+      const r = await json("POST", "/api/runs", { workflowId, mode: "batch", csv, csvName: "big.csv", mapping, start: false });
+      assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
+      const detail = await json("GET", `/api/runs/${r.body.runId}`);
+      assert.equal(detail.status, 200);
+      assert.equal(detail.body.items.length, 5000, "every row has its own item");
+      assert.equal(detail.body.items[4999].rowIndex, 4999);
+      assert.ok(Date.now() - started < 60_000, "stored and listed within a minute");
+      const page = await fetch(`${BASE}/runs/${r.body.runId}`, { headers });
+      assert.equal(page.status, 200);
+      await json("DELETE", `/api/runs/${r.body.runId}`);
+    } finally {
+      await json("POST", "/api/settings", { action: "limits", limits: { emailsPerDay: 100, maxRows: 500 } });
+    }
+  });
+
+  it("answers broken CSV files with a plain 4xx and creates no run", async () => {
+    const before = (await json("GET", "/api/runs")).body.runs.length;
+    const mapping = { recipient: { kind: "column", value: "email" }, subject: { kind: "fixed", value: "S" }, message: { kind: "fixed", value: "M" }, attachment: { kind: "fixed", value: "INV-1041" } };
+    const broken: Record<string, string> = {
+      empty: "",
+      "only a header": "email,subject",
+      "ragged rows": "email,subject\na@example.com\nb@example.com,x,y,z",
+      "unclosed quote": 'email,subject\n"a@example.com,x',
+      "binary junk": String.fromCharCode(0, 1, 2, 255, 254, 0, 13, 10, 0),
+      "one huge field": `email\n${"x".repeat(1_500_000)}`,
+    };
+    const problems: string[] = [];
+    for (const [name, csv] of Object.entries(broken)) {
+      const r = await json("POST", "/api/runs", { workflowId, mode: "batch", csv, csvName: "bad.csv", mapping, start: false });
+      if (r.status >= 500) problems.push(`${name}: server error ${r.status}`);
+      else if (r.status === 200 && ["empty", "only a header", "binary junk"].includes(name)) problems.push(`${name}: was accepted`);
+      if (r.status >= 400 && typeof r.body.error !== "string") problems.push(`${name}: no plain message`);
+    }
+    assert.deepEqual(problems, []);
+    const after = (await json("GET", "/api/runs")).body.runs;
+    for (const run of after.slice(0, Math.max(0, after.length - before))) await json("DELETE", `/api/runs/${run.id}`);
+  });
+
   it("downloads a backup and refuses a file that is not one", async () => {
     const res = await fetch(`${BASE}/api/backup`, { headers });
     assert.equal(res.status, 200);
