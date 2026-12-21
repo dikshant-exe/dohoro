@@ -26,7 +26,7 @@ before(async () => {
   guard = await startGuard([], dns);
   open = await startGuard([`http://127.0.0.1:${innerPort}`, `http://intranet.test:${innerPort}`], dns);
 });
-after(async () => { await guard.close(); await open.close(); inner.close(); });
+after(async () => { await guard.close(); await open.close(); inner.closeAllConnections(); inner.close(); });
 
 const auth = (g: Guard) => "Basic " + Buffer.from(`${g.proxy.username}:${g.proxy.password}`).toString("base64");
 const port = (g: Guard) => Number(new URL(g.proxy.server).port);
@@ -53,6 +53,7 @@ describe("the filtering proxy: localhost", () => {
       assert.match(await tunnel(g, `localhost:${innerPort}`), /200/);
     } finally {
       await g.close();
+      seen = [];
     }
   });
 });

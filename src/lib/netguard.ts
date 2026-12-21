@@ -95,7 +95,7 @@ export async function startGuard(allowed: readonly string[], resolve: Resolve = 
         return;
       }
       const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !HOP.includes(k)));
-      const up = httpRequest({ host: to.address, family: to.family, port: Number(url.port || 80), method: req.method, path: url.pathname + url.search, headers: { ...headers, host: url.host } }, (r) => {
+      const up = httpRequest({ agent: false, host: to.address, family: to.family, port: Number(url.port || 80), method: req.method, path: url.pathname + url.search, headers: { ...headers, host: url.host } }, (r) => {
         const out = Object.fromEntries(Object.entries(r.headers).filter(([k]) => !HOP.includes(k)));
         res.writeHead(r.statusCode ?? 502, out);
         r.pipe(res);
@@ -133,6 +133,12 @@ export async function startGuard(allowed: readonly string[], resolve: Resolve = 
         up.pipe(client);
         client.pipe(up);
       });
+      sockets.add(up);
+      up.on("close", () => {
+        sockets.delete(up);
+        client.destroy();
+      });
+      client.on("close", () => up.destroy());
       const drop = () => {
         up.destroy();
         client.destroy();
