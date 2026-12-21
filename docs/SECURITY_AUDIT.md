@@ -14,8 +14,8 @@ Scope: the Dohoro source on branch `release/dohoro-v1` (from v0.8.6). Methods: r
 | Recording | Passwords, cookies, authorization headers never recorded; sensitive inputs masked | `unit`, `e2e` |
 | Automation browser | Cannot open Dohoro itself; only allowed sites; stops if a step leaves them; checked before each step; popups kept in the same tab; downloads: dangerous types blocked, 50 MB cap | `engine`, `downloads`, `hostile` |
 | Imports and restores | Package schema validation, path traversal refused, size caps, restored databases with triggers or views refused, approvals removed so everything is reviewed again | `hostile`, `backup` |
-| Web hardening | Content-Security-Policy, frame-ancestors none, X-Frame-Options DENY, nosniff, no referrer | `hostile` |
-| Desktop shell | contextIsolation on, nodeIntegration off, sandbox on, webview off, no preload or IPC channels, permissions denied except copy and notifications, navigation locked to the local address, external links open in the normal browser | Read in `electron/main.cjs`; packaged smoke test |
+| Web hardening | Content-Security-Policy with a fresh nonce per request (scripts need the nonce; no inline script without it), frame-ancestors none, X-Frame-Options DENY, nosniff, no referrer | `hostile`, `a11y` |
+| Desktop shell | contextIsolation on, nodeIntegration off, sandbox on, webview off, no preload or IPC channels, permissions denied except copy and notifications, navigation and redirects locked to the local address, Electron fuses set (RunAsNode, NODE_OPTIONS and inspect flags off; app loads only from the packed archive) and read back from the built app on all four platforms in CI, external links open in the normal browser | Read in `electron/main.cjs`; packaged smoke test |
 | AI | Replies are data checked against a schema; redirects refused; only names sent | `unit` |
 | Logs | Errors logged without secrets; audit log stores argument names only | `strict`, `mcp` |
 
@@ -45,11 +45,17 @@ A separate reviewer read the code without being told what the first review found
 | Data folders were created with default permissions | Created private to the owner (mode 0700) |
 | Electron windows followed redirects | Redirects are locked to the local address like navigation |
 
-Not fixed, with reasons:
-- A damaged `settings.json` is set aside and replaced by defaults, which also clears the do-not-email list and limits. A fail-closed design needs a product decision (block sending until acknowledged).
-- Approval of an inbox email with an attachment covers the file's name, not its bytes at approval time; replacing the file in between (owner only) is not detected.
-- Electron fuses are not set (`RunAsNode` stays on); this needs a new build dependency and per-platform testing.
-- The page security policy still allows inline scripts (required by the framework's current setup).
+Closed in the final pass (commit 31d67d9), each with a test:
+
+| Finding | Fix | Test |
+|---|---|---|
+| A damaged `settings.json` was replaced by defaults, silently clearing the do-not-email list and limits | The file is set aside as `.damaged`; the Settings page shows a red alert and sending email is refused until you press "I have checked my settings". Sealed secrets that cannot be unlocked are kept. | `strict` |
+| Approval of an inbox email with an attachment covered the file's name, not its bytes | The file's hash is stored at approval; sending is refused (409) if the file now differs | `e2e` |
+| Electron fuses not set | RunAsNode, NODE_OPTIONS, inspect flags off, only-load-from-asar on; CI reads the fuses back from every built app | CI "Check Electron fuses" |
+| Page policy allowed inline scripts | Nonce-based policy with `strict-dynamic`; no inline-script allowance in production; no policy violations on 8 pages | `a11y` |
+| A manual run of the release workflow from a branch could publish | The publish job only runs on `main`; CI workflow has read-only rights and no release commands | `workflows` |
+
+Still open, with reasons:
 - Restore accepts archives that expand to about 500 MB.
 - Some error messages from the database or file system are shown as they are and may include local file paths.
 - The runner does not block a page from making its own network requests, and imported workflows may open private-network addresses after you review and approve them.

@@ -3,7 +3,7 @@
 This lists everything that stops Dohoro from being called 1.0.0, why, and the exact action that clears it. Nothing here is hidden or downgraded. "Engineering" means code I can change; "External" means it needs your account, hardware, money or decision.
 
 ## Engineering blockers
-None known that are critical or high. Open lower-severity items are listed in `SECURITY_AUDIT.md` ("Not fixed, with reasons") and `ULTIMATE_PRODUCT_AUDIT.md`.
+None known that are critical or high. Open lower-severity items are listed in `SECURITY_AUDIT.md` ("Still open, with reasons") and `ULTIMATE_PRODUCT_AUDIT.md`.
 
 ## External dependencies
 
@@ -24,3 +24,6 @@ None known that are critical or high. Open lower-severity items are listed in `S
 
 ## Not built, on purpose
 Gmail, Outlook, Sheets, Slack and Notion integrations; schedules that run while the app is closed; failure notifications; automatic updates. Each would need accounts, a background service or an update server that cannot be honestly tested here. The app marks them unsupported.
+
+## Dependency update pull requests (#1 to #4)
+All four are GitHub Actions bumps (checkout 7, setup-node 7, upload-artifact 7, download-artifact 8). Their release notes were read; the Node 24 runtime and stricter download hashing are fine on GitHub's hosted runners. The same versions are applied on this branch and CI passes with them. They were not merged into main. After the owner merges this branch they can be closed.
