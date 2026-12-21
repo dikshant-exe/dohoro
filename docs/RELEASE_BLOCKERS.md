@@ -20,6 +20,7 @@ None known that are critical or high. Open lower-severity items are listed in `S
 | 9 | Legal review | Terms and privacy text has not been read by a lawyer | Have a qualified lawyer review `docs/terms.html`, `docs/privacy.html` and `src/lib/legal.ts`. Questions for them: liability wording, the sending-email-to-third-parties responsibilities, privacy law that applies where you operate, and the licence. |
 | 10 | GitHub Pages, description, topics, social preview | The GitHub API refuses these from this environment (checked: the repository reports Pages off and no description) | Settings, Pages: deploy from branch `main`, folder `/docs`. Settings, General: add description and topics; upload `docs/og.png` as the social preview. |
 | 11 | Release approval | You asked that nothing is merged or published without your approval | Review the pull request. Merging to `main` publishes the release automatically. |
+| 13 | Company web proxy | Dohoro's filtering proxy replaces the system proxy for the automation browser, so a network that only allows web access through its own proxy is untested and may not load sites | Try a workflow on such a network and report. See `EXTERNAL_VERIFICATION.md`. |
 | 12 | Dependency update pull requests | Several automated dependency pull requests are open on GitHub | Decide on each one. They are separate from this release branch. |
 
 ## Not built, on purpose
@@ -27,3 +28,5 @@ Gmail, Outlook, Sheets, Slack and Notion integrations; schedules that run while 
 
 ## Dependency update pull requests (#1 to #4)
 All four are GitHub Actions bumps (checkout 7, setup-node 7, upload-artifact 7, download-artifact 8). Their release notes were read; the Node 24 runtime and stricter download hashing are fine on GitHub's hosted runners. The same versions are applied on this branch and CI passes with them. They were not merged into main. After the owner merges this branch they can be closed.
+
+The step-by-step procedure for items 1 to 9 is in `EXTERNAL_VERIFICATION.md`.

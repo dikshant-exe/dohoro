@@ -149,13 +149,13 @@ class RunExecutor {
   private async launch(spec: WorkflowSpec): Promise<{ page: Page; dir: string; close: () => Promise<void> }> {
     const dir = dataDir("runs", this.runId);
     if (spec.allowedOrigins.every(isLocalOrigin)) {
-      const browser = await launchClean();
-      const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true });
-      await fence(context);
+      const browser = await launchClean(spec.allowedOrigins);
+      const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true, serviceWorkers: "block" });
+      await fence(context, spec.allowedOrigins);
       return { page: await context.newPage(), dir, close: () => browser.close().catch(() => {}) };
     }
     const owner = `run ${this.runId.slice(0, 8)}`;
-    const context = await openProfile(owner);
+    const context = await openProfile(owner, spec.allowedOrigins);
     return { page: context.pages()[0] ?? (await context.newPage()), dir, close: () => closeProfile(owner) };
   }
 

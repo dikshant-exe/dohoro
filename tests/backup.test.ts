@@ -144,6 +144,39 @@ describe("backup and restore", () => {
     writeFileSync(join(dir, "marker"), "");
   });
 
+  it("refuses archive bombs, too many files, duplicate names and odd file names", async () => {
+    const { stageRestore, LIMITS } = await import("../src/lib/backup");
+    const { restorePending } = await import("../src/lib/restore");
+    const entry = (name: string, data: Buffer) => {
+      const n = Buffer.from(name);
+      const h = Buffer.alloc(8);
+      h.writeUInt32BE(n.length, 0);
+      h.writeUInt32BE(data.length, 4);
+      return Buffer.concat([h, n, data]);
+    };
+    const pack = (...e: Buffer[]) => Buffer.concat([Buffer.from("DHBK1"), gzipSync(Buffer.concat(e))]);
+    // A small file that unpacks to more than the limit: stopped while unpacking.
+    const bomb = pack(entry("db", Buffer.alloc(LIMITS.unpacked + 1024, 0)));
+    assert.ok(bomb.length < 2 * 1024 * 1024, "the bomb itself is tiny");
+    await assert.rejects(stageRestore(bomb), /far more data/);
+    // Under the size limit but an absurd ratio.
+    const dense = pack(entry("db", Buffer.alloc(LIMITS.ratioFrom + 64 * 1024 * 1024, 0)));
+    await assert.rejects(stageRestore(dense), /far more data/);
+    // Too many entries.
+    const many = pack(entry("db", Buffer.from("x")), ...Array.from({ length: LIMITS.entries + 1 }, (_, i) => entry(`files/f${i}.txt`, Buffer.from("x"))));
+    await assert.rejects(stageRestore(many), /too many files/);
+    // Same name twice, or names that collide by capitals.
+    await assert.rejects(stageRestore(pack(entry("db", Buffer.from("x")), entry("files/a.txt", Buffer.from("1")), entry("files/A.TXT", Buffer.from("2")))), /unexpected/);
+    // Names that mean something special on Windows.
+    for (const bad of ["files/CON", "files/nul.txt", "files/a.txt.", "files/a:b.txt", "files/x*y"]) {
+      await assert.rejects(stageRestore(pack(entry("db", Buffer.from("x")), entry(bad, Buffer.from("1")))), /unexpected/, bad);
+    }
+    // An entry that claims to be bigger than the limit.
+    const liar = Buffer.concat([Buffer.from("DHBK1"), gzipSync(Buffer.concat([(() => { const h = Buffer.alloc(8); h.writeUInt32BE(2, 0); h.writeUInt32BE(LIMITS.entry + 1, 4); return Buffer.concat([h, Buffer.from("db")]); })()]))]);
+    await assert.rejects(stageRestore(liar), /damaged/);
+    assert.equal(restorePending(), false, "nothing is left behind");
+  });
+
   it("restores a backup made by an older version and upgrades it, keeping its data", async () => {
     const { readFileSync: read, copyFileSync } = await import("node:fs");
     const { drizzle } = await import("drizzle-orm/libsql");

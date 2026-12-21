@@ -21,7 +21,21 @@ import { pendingDir as pending } from "@/lib/restore";
  * data is kept next to it as a copy.
  */
 const MAGIC = Buffer.from("DHBK1");
-const MAX_BYTES = 500 * 1024 * 1024;
+/** Limits that protect against archive bombs. A backup is untrusted input. */
+export const LIMITS = {
+  /** The file as uploaded. */
+  packed: 200 * 1024 * 1024,
+  /** Everything after unpacking. */
+  unpacked: 300 * 1024 * 1024,
+  /** Number of entries (the database plus uploaded files). */
+  entries: 5000,
+  /** One entry. */
+  entry: 250 * 1024 * 1024,
+  /** Unpacked/packed ratio allowed once the output is big. Real data compresses far less than this. */
+  ratio: 100,
+  ratioFrom: 32 * 1024 * 1024,
+};
+const MAX_BYTES = LIMITS.packed;
 
 export async function createBackup(): Promise<Buffer> {
   const tmp = join(dataDir(), `backup-${Date.now()}.db`);
@@ -57,26 +71,38 @@ interface Entry {
 
 function parse(blob: Buffer): Entry[] {
   if (blob.length < 8 || !blob.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error("That is not a Dohoro backup file.");
+  if (blob.length > LIMITS.packed) throw new Error("That file is too large to be a Dohoro backup.");
   let raw: Buffer;
   try {
-    raw = gunzipSync(blob.subarray(MAGIC.length), { maxOutputLength: MAX_BYTES + 1024 * 1024 });
-  } catch {
+    // maxOutputLength stops the unpacking itself, so a bomb never fills memory.
+    raw = gunzipSync(blob.subarray(MAGIC.length), { maxOutputLength: LIMITS.unpacked });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "ERR_BUFFER_TOO_LARGE") throw new Error("That backup unpacks to far more data than a real backup holds, so it was not used.");
     throw new Error("That backup file is damaged.");
   }
+  if (raw.length > LIMITS.ratioFrom && raw.length / blob.length > LIMITS.ratio) throw new Error("That backup unpacks to far more data than a real backup holds, so it was not used.");
   const entries: Entry[] = [];
   let at = 0;
   while (at < raw.length) {
     if (at + 8 > raw.length) throw new Error("That backup file is damaged.");
     const nameLen = raw.readUInt32BE(at);
     const dataLen = raw.readUInt32BE(at + 4);
-    if (nameLen > 300 || at + 8 + nameLen + dataLen > raw.length) throw new Error("That backup file is damaged.");
+    if (nameLen > 300 || dataLen > LIMITS.entry || at + 8 + nameLen + dataLen > raw.length) throw new Error("That backup file is damaged.");
+    if (entries.length >= LIMITS.entries) throw new Error("That backup holds too many files, so it was not used.");
     const name = raw.subarray(at + 8, at + 8 + nameLen).toString("utf8");
     entries.push({ name, data: raw.subarray(at + 8 + nameLen, at + 8 + nameLen + dataLen) });
     at += 8 + nameLen + dataLen;
   }
   for (const e of entries) {
-    const ok = e.name === "db" || (e.name.startsWith("files/") && e.name.length > 6 && e.name.slice(6) === basename(e.name.slice(6)) && !e.name.slice(6).startsWith(".") && !/[\\/\0]/.test(e.name.slice(6)));
+    const ok = e.name === "db" || (e.name.startsWith("files/") && e.name.length > 6 && e.name.slice(6) === basename(e.name.slice(6)) && !e.name.slice(6).startsWith(".") && !/[\\/\0:*?"<>|]/.test(e.name.slice(6)) && !/[. ]$/.test(e.name) && !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(e.name.slice(6)));
     if (!ok) throw new Error("That backup file contains something unexpected, so it was not used.");
+  }
+  // The same name twice (or names that differ only by capitals, which collide on Windows and macOS) is refused.
+  const seen = new Set<string>();
+  for (const e of entries) {
+    const key = e.name.toLowerCase().normalize("NFC");
+    if (seen.has(key)) throw new Error("That backup file contains something unexpected, so it was not used.");
+    seen.add(key);
   }
   if (entries.filter((e) => e.name === "db").length !== 1) throw new Error("That backup file has no database.");
   return entries;

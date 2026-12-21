@@ -36,7 +36,7 @@ Version under test: 0.9.0 (release candidate). Branch: `release/dohoro-v1`, from
 | 14 | Backup and recovery work as documented | Met | `backup`. Backups and the database are not encrypted (documented). |
 | 15 | UI coherent and polished | Partly verified | Accessibility scan and UI tests pass. No user testing, no review by a designer. |
 | 16 | Production builds succeed | Met | Build step of `test:all`. |
-| 17 | Automated tests pass | Met | 173 of 173 (full `test:all`, 14 groups, run locally on commit 31d67d9). |
+| 17 | Automated tests pass | Met | 252 of 252 (full `test:all`, type check, lint, build and 15 groups, run locally after the third-pass fixes; the group sizes are in the run log). |
 | 18 | Platform packaging checks pass | Automated checks only | CI builds all four installers, starts each packaged app twice and checks the saved token and database survive, and checks checksums and size. No physical install, upgrade or uninstall test. |
 | 19 | Documentation matches the product | Met as far as checked | Guides written from the code in this pass; error found and fixed while writing (AI helpers, button names). |
 | 20 | Legal and privacy limitations disclosed | Disclosed, **not reviewed by a lawyer** | Pages make no compliance claims. |
@@ -65,3 +65,5 @@ Recorded in the pull request. At the time of writing, the earlier CI run on this
 **Result for commit d756459 (the 0.9.0 code, with all security fixes):** CI run 50608793491 succeeded: tests (full `test:all` plus `npm audit --omit=dev`), installer builds on Windows, macOS Apple Silicon, macOS Intel and Linux, the start-twice persistence check on each, and the integrity job (checksums verified, bill of materials valid, an installer of believable size for every platform). These were built on GitHub's machines; nobody installed them by hand, and they are unsigned.
 
 **Result for commit 31d67d9 (final security fixes):** CI runs 50658442795 (pull request) and 50658437318 (push) both succeeded on all jobs: tests, builds on four platforms, start-twice persistence check, Electron fuse read-back (RunAsNode, NODE_OPTIONS, inspect flags disabled; only-load-from-asar enabled), and the integrity job. Locally the full `npm run test:all` passed 173 of 173. Installers remain unsigned CI artifacts. The verdict stays B: nothing real (mail provider, AI provider, MCP client, signed installers, hand installation) was verified.
+
+**Third pass (restore limits, error text, network policy):** full `npm run test:all` passed locally, 252 of 252, 0 failed, including the new `safe-text`, `netpolicy` (62), `netguard` (4) and `netfence` (real Chromium, 2) tests. The first run failed 3 download tests because those fixtures had not allowed their own local test site; the fixtures were fixed, the policy was not loosened. CI for the commit that carries this pass is recorded in the pull request. Not verified: behaviour behind a company web proxy, and any real website.

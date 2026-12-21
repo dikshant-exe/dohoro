@@ -1,3 +1,5 @@
+import { safeMessage } from "@/lib/safe-text";
+
 /** Turn a browser library error into something a person can act on. */
 export function friendlyError(err: unknown): string {
   const raw = (err instanceof Error ? err.message : String(err)).replace(/\u001b\[[0-9;]*m/g, "").split("\nCall log:")[0]!.trim();
@@ -6,5 +8,5 @@ export function friendlyError(err: unknown): string {
   if (/ERR_CONNECTION|ERR_TIMED_OUT|ERR_ADDRESS/.test(raw)) return "The website did not answer. Check that it is up, then try again.";
   if (/ERR_CERT|ERR_SSL/.test(raw)) return "The website's security certificate was not accepted, so Dohoro did not continue.";
   if (/Timeout \d+ms exceeded/i.test(raw)) return "The page took too long to respond. Try again.";
-  return raw.split("\n")[0]!.replace(/^(\w+\.)+\w+: /, "").slice(0, 300);
+  return safeMessage(raw.split("\n")[0]!.replace(/^(\w+\.)+\w+: /, "")).slice(0, 300);
 }

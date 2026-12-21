@@ -30,7 +30,7 @@ export async function POST(req: Request) {
       } catch {
         return jsonError("That does not look like a website address.");
       }
-      const context = await openProfile("signing in");
+      const context = await openProfile("signing in", [new URL(url).origin]);
       const page = context.pages()[0] ?? (await context.newPage());
       await page.goto(url, { waitUntil: "domcontentloaded" });
     }

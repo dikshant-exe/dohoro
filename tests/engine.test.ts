@@ -48,7 +48,7 @@ before(async () => {
   foreignOrigin = `http://localhost:${(foreign.address() as { port: number }).port}`;
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  browser = await launchClean();
+  browser = await launchClean([origin, foreignOrigin]); // the foreign site is reachable by the browser, just not allowed by the workflow
   page = await (await browser.newContext()).newPage();
 });
 after(async () => {

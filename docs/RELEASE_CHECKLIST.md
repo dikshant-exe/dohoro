@@ -31,3 +31,7 @@ Used for every release, and required before calling any version 1.0.0. Items mar
 
 ## Not claimed until true
 Code-signed or notarized installers, automatic updates, compliance certifications of any kind, support for any specific mail provider, AI provider or MCP client that was not actually tested.
+
+## Network policy checks (added in the third pass)
+- [x] Automated: `tests/netpolicy.test.ts`, `tests/netguard.test.ts`, `tests/netfence.test.ts` pass.
+- [ ] **owner**: teach and run one workflow on a real public site and (if used) one on a company network address; see `EXTERNAL_VERIFICATION.md`.

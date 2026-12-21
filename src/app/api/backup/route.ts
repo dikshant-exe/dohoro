@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { createBackup, stageRestore } from "@/lib/backup";
+import { createBackup, stageRestore, LIMITS } from "@/lib/backup";
 import { restorePending } from "@/lib/restore";
 import { jsonError, messageOf } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
-const MAX = 500 * 1024 * 1024;
+const MAX = LIMITS.packed;
 
 /** Download a backup of workflows, history, emails and uploaded files. No passwords or sign-ins. */
 export async function GET() {

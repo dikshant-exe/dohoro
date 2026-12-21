@@ -3,6 +3,9 @@
 - **Settings damage stops email:** if your settings file is damaged, Dohoro keeps a copy, tells you, and will not send email until you confirm.
 - **Attachments are locked at approval:** an attachment that changes after you approved the email is not sent.
 - **Stricter app shell and page policy:** Electron fuses set, scripts need a per-request nonce, only `main` can publish a release.
+- **Pages cannot reach your private network:** the automation browser now connects through a built-in filter that refuses private and local addresses (your router, company intranet, Dohoro itself) unless you allowed that site. Redirects, frames and WebSockets included.
+- **Safer restore:** backups that unpack to far more data than they should, hold too many files, or use odd file names are refused.
+- **No local paths in error messages:** errors shown in the app or returned by the API no longer include folder paths or raw database wording.
 - **Large files:** a CSV of up to 5000 rows now saves reliably (before, anything over about 3000 rows failed). Header-only files and binary files are refused with a plain message.
 - **Security (second independent review):** restored backups are checked and hardened like imported workflows; imported workflows ask before typing into pages that are not the sample portal; agents no longer see example values from teaching; a sent email cannot be removed and sent again; odd access tokens get a refusal instead of an error; more routes are rate limited; only declared inputs reach a run; data folders are private to you; the desktop window blocks redirects. See `docs/SECURITY_AUDIT.md`.
 - **Checks:** a new CI workflow builds installers for Windows, both Mac types and Linux on every branch and pull request, starts each packaged app twice to prove saved data survives, and verifies checksums and the bill of materials. Signing and notarization are ready to switch on when certificates are added (see `docs/RELEASE_BLOCKERS.md`).

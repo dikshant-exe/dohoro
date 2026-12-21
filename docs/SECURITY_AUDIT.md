@@ -12,12 +12,12 @@ Scope: the Dohoro source on branch `release/dohoro-v1` (from v0.8.6). Methods: r
 | Secrets | Mail password and AI key sealed with AES-256-GCM (standard library crypto, no custom algorithm). In the desktop app the key comes from the operating system's secure store (Electron safeStorage). An unreadable secret is kept, never overwritten. | `strict` |
 | Website sign-ins | Browser profile folder is encrypted into one file while the browser is closed; the encrypted copy is read back and checked before the plain folder is removed; a half-finished unlock never replaces it. | `strict` |
 | Recording | Passwords, cookies, authorization headers never recorded; sensitive inputs masked | `unit`, `e2e` |
-| Automation browser | Cannot open Dohoro itself; only allowed sites; stops if a step leaves them; checked before each step; popups kept in the same tab; downloads: dangerous types blocked, 50 MB cap | `engine`, `downloads`, `hostile` |
+| Automation browser | Cannot open Dohoro itself or any private or local address unless you allowed it (filtering proxy, see below); only allowed sites; stops if a step leaves them; checked before each step; popups kept in the same tab; downloads: dangerous types blocked, 50 MB cap | `engine`, `downloads`, `hostile` |
 | Imports and restores | Package schema validation, path traversal refused, size caps, restored databases with triggers or views refused, approvals removed so everything is reviewed again | `hostile`, `backup` |
 | Web hardening | Content-Security-Policy with a fresh nonce per request (scripts need the nonce; no inline script without it), frame-ancestors none, X-Frame-Options DENY, nosniff, no referrer | `hostile`, `a11y` |
 | Desktop shell | contextIsolation on, nodeIntegration off, sandbox on, webview off, no preload or IPC channels, permissions denied except copy and notifications, navigation and redirects locked to the local address, Electron fuses set (RunAsNode, NODE_OPTIONS and inspect flags off; app loads only from the packed archive) and read back from the built app on all four platforms in CI, external links open in the normal browser | Read in `electron/main.cjs`; packaged smoke test |
 | AI | Replies are data checked against a schema; redirects refused; only names sent | `unit` |
-| Logs | Errors logged without secrets; audit log stores argument names only | `strict`, `mcp` |
+| Logs and error text | Errors logged without secrets; audit log stores argument names only; people and API callers never see local file paths or raw database errors | `strict`, `mcp`, `safe-text` |
 
 ## What is encrypted, where, and the limits
 
@@ -55,10 +55,22 @@ Closed in the final pass (commit 31d67d9), each with a test:
 | Page policy allowed inline scripts | Nonce-based policy with `strict-dynamic`; no inline-script allowance in production; no policy violations on 8 pages | `a11y` |
 | A manual run of the release workflow from a branch could publish | The publish job only runs on `main`; CI workflow has read-only rights and no release commands | `workflows` |
 
-Still open, with reasons:
-- Restore accepts archives that expand to about 500 MB.
-- Some error messages from the database or file system are shown as they are and may include local file paths.
-- The runner does not block a page from making its own network requests, and imported workflows may open private-network addresses after you review and approve them.
+### Closed in the third pass (0.9.0, after the second review)
+
+| Finding | Fix | Test |
+|---|---|---|
+| Restore accepted archives that expand to about 500 MB | Limits: 200 MB uploaded, 300 MB unpacked (unpacking itself is capped, so a bomb never fills memory), at most 5000 entries, 250 MB per entry, unpacked/packed ratio cap of 100 once the output is over 32 MB, duplicate and capital-only-different names refused, Windows device names, trailing dots and `:*?"<>\|` in names refused | `backup` (bomb, ratio, too many files, duplicates, odd names, lying entry size) |
+| Database and file-system errors could show local paths | `src/lib/safe-text.ts`: every API error (`jsonError`, `messageOf`), MCP error replies and stored run errors pass through it. Paths (POSIX, Windows, UNC, `file:` and the home, data and temp folders) are replaced and SQLite/OS error codes become plain sentences. The full original goes only to the local error log (secrets already redacted there). | `safe-text` |
+| A page the runner opens could reach other things on this computer or network (Dohoro itself, a router, a company intranet, cloud metadata) | Every automation browser connects only through a small password-protected filtering proxy on 127.0.0.1 (`src/lib/netguard.ts`). It allows only public addresses, except the exact scheme, host and port of a site the workflow allows (or the address you typed to teach or sign in). It resolves the name itself and connects to that exact address, so a name that answers "public" and then "private" cannot trick it. It sees redirects, frames, WebSockets and HTTPS tunnels (which stay encrypted end to end). A second request check inside the browser (`src/lib/netpolicy.ts`) covers addresses written oddly (decimal, hex, octal, short forms, IPv4-mapped IPv6, NAT64, 6to4, Teredo), `localhost` and its subdomains, `.local`, `.internal`, `.lan`, names without a dot, `ftp:` and `file:`. Service workers are blocked. | `netpolicy` (62), `netguard` (4), `netfence` (real Chromium: images, fetch, redirects, frames, WebSockets, odd spellings; plus a control run showing an unprotected browser does reach the service) |
+
+Found by that testing: browser-side request hooks do not see redirect hops (a page on an allowed site could redirect the browser to a private address). That is why the policy is enforced in the proxy and not only in the browser.
+
+### Still open, with reasons
+
+- The runner's network policy trusts the sites a workflow allows. An imported workflow that lists a private address as allowed can reach it after you review and approve it; the review screen shows the allowed sites.
+- People behind a company web proxy: Dohoro's own proxy replaces the system proxy for the automation browser, so sites reachable only through the company proxy will not load. Not verified on a real network; the sample portal and public sites are unaffected.
+- Reading a page's content is still allowed for sites you allowed, by design. A page you allowed can see what you type into it.
+- A page can still reach public internet addresses (analytics, ads, any public site); only private and local destinations are blocked.
 - The first review's open items above still apply.
 
 ## Dependencies
