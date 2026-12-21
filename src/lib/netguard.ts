@@ -72,6 +72,8 @@ export async function startGuard(allowed: readonly string[], resolve: Resolve = 
   };
 
   const server: Server = createServer(async (req: IncomingMessage, res) => {
+    req.on("error", () => res.destroy());
+    res.on("error", () => {});
     try {
       if (!authorised(req.headers["proxy-authorization"])) {
         res.writeHead(407, { "proxy-authenticate": 'Basic realm="dohoro"' }).end();
@@ -114,6 +116,8 @@ export async function startGuard(allowed: readonly string[], resolve: Resolve = 
 
   // HTTPS and WebSockets arrive as CONNECT tunnels.
   server.on("connect", async (req, client: Socket, head) => {
+    // A reset at any moment (browser closing, page navigating away) must never become an uncaught error.
+    client.on("error", () => client.destroy());
     const fail = (code: number) => {
       client.end(`HTTP/1.1 ${code} Blocked\r\nconnection: close\r\n\r\n`);
     };
@@ -144,13 +148,13 @@ export async function startGuard(allowed: readonly string[], resolve: Resolve = 
         client.destroy();
       };
       up.on("error", drop);
-      client.on("error", drop);
       up.setTimeout(0);
     } catch {
       client.destroy();
     }
   });
   server.on("connection", (s) => {
+    s.on("error", () => s.destroy());
     sockets.add(s);
     s.on("close", () => sockets.delete(s));
   });
