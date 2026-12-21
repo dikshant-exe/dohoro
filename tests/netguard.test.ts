@@ -45,6 +45,18 @@ function raw(g: Guard, text: string): Promise<string> {
 const get = (g: Guard, url: string, withAuth = true) => raw(g, `GET ${url} HTTP/1.1\r\nHost: ${new URL(url).host}\r\n${withAuth ? `Proxy-Authorization: ${auth(g)}\r\n` : ""}Connection: close\r\n\r\n`);
 const tunnel = (g: Guard, hostport: string, withAuth = true) => raw(g, `CONNECT ${hostport} HTTP/1.1\r\nHost: ${hostport}\r\n${withAuth ? `Proxy-Authorization: ${auth(g)}\r\n` : ""}\r\n`);
 
+describe("the filtering proxy: localhost", () => {
+  it("reaches a site on localhost that listens only on IPv4, whichever address the system lists first", async () => {
+    const g = await startGuard([`http://localhost:${innerPort}`]);
+    try {
+      assert.match(await get(g, `http://localhost:${innerPort}/`), /200/);
+      assert.match(await tunnel(g, `localhost:${innerPort}`), /200/);
+    } finally {
+      await g.close();
+    }
+  });
+});
+
 describe("the filtering proxy", () => {
   it("needs its password, so other programs on this computer cannot use it", async () => {
     assert.match(await get(guard, `http://127.0.0.1:${innerPort}/`, false), /407/);

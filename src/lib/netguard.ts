@@ -59,7 +59,8 @@ export async function startGuard(allowed: readonly string[], resolve: Resolve = 
     if (!answers.length) return null;
     // One private answer is enough to refuse: the browser might otherwise be handed that one.
     if (!isAllowed && answers.some((a) => isPrivateAddress(a.address))) return null;
-    return answers[0]!;
+    // IPv4 first: a name like localhost may list ::1 first while a server listens only on 127.0.0.1.
+    return [...answers].sort((x, y) => x.family - y.family)[0]!;
   };
 
   const blocked = new Set<string>();
