@@ -46,7 +46,7 @@
     "smtp-server": "^3.21.11",
     "tailwindcss": "4.3.5",
     "tsx": "^4.23.15",
-    "typescript": "5.9.3"
+    "typescript": "7.1.2"
   },
   "version": "0.8.6",
   "description": "Show a browser task once, then repeat it for a whole list. Runs on your computer.",
