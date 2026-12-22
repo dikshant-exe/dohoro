@@ -3,13 +3,13 @@
 Do a browser task once while Dohoro watches. Then repeat it for a whole list.
 It runs on your own computer.
 
-**[Website](https://dikshant-exe.github.io/dohoro/)** · **[Download](../../releases/latest)**
+**[Website](https://dikshant-exe.github.io/dohoro/)** · **[Download](https://github.com/dikshant-exe/dohoro/releases/latest)**
 
 ![Batch run](docs/screenshots/batch-run.png)
 
 ## Download
 
-Get the app from the **[Releases page](../../releases/latest)**. You also need Google Chrome or Microsoft Edge.
+Get the app from the **[Releases page](https://github.com/dikshant-exe/dohoro/releases/latest)**. You also need Google Chrome or Microsoft Edge.
 
 | Computer | File |
 | --- | --- |

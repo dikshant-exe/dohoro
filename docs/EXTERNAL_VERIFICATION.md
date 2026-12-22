@@ -1,38 +1,64 @@
-# External verification: what you do, in order
+# External verification: what only you can check
 
-Everything the code can prove by itself has been tested (see `V1_RELEASE_VERIFICATION.md`). These are the checks only you can do, because they need your accounts, your computers or your decision. Each takes a few minutes. Write down "pass" or what went wrong and send it back. **Never paste a password or key into a chat or an issue.**
+Everything the code can prove by itself has been tested, in `npm run test:all` and in CI on Windows, both kinds of Mac, and Linux (see `V1_RELEASE_VERIFICATION.md`). This page lists the checks that **need a person**: your own computers, your accounts, your decision, or your money. Nothing below has been done yet.
 
-Use throwaway accounts where you can. Do the checks on the installers built by CI for the pull request (Actions tab, the latest run, "Artifacts").
+**Ground rules**
+- Never paste a password, app password, API key or certificate into a chat, an issue or a pull request. Type them only into Dohoro's Settings page on your own computer.
+- Use throwaway accounts where you can. Send test emails only to yourself.
+- Do not use real customer data. Use the sample data or a made-up list.
+- For each check, write down **pass** or what you saw (a screenshot with no secrets in it is perfect) and send that back.
+- The installers from CI are **unsigned**. Windows and macOS will warn you. That is expected until check G is done.
 
-## A. Install and start (about 10 minutes per computer)
-1. Install on a real Windows PC, a Mac, and (if you have one) a Linux PC. Windows and Mac will show a warning because installers are unsigned. That is expected until signing is set up.
-2. Open the app. You should see the first-run agreement. Accept it.
-3. Run the sample portal demo from the home page. It should finish with every row done.
-4. Quit completely, open again. Your workflow and run history should still be there.
-5. Uninstall. Check your data folder is left alone (it is yours to delete) and the app is gone.
+## What is already automated, so you do not need to check it
+- Tests, type check, lint, security audit of the shipped dependencies, and the full browser test suite, on every push.
+- Building the installer on all four platforms, starting the packaged app twice and checking saved data survives, reading the Electron security settings back from the built app, and checking checksums and the software bill of materials.
+- Mail sending against a **local test mail server only**, AI against a **stand-in server only**, and the agent interface (MCP) against **scripted calls only**. These prove the code paths, not that your real provider works. That is what checks B, C and E are for.
+- The network filter against local test servers and a real Chromium (see "Network filter" below).
 
-## B. Email (about 5 minutes)
-1. Settings, Email: enter your provider's server details and an app password (not your normal password).
-2. "Test sign-in", then "Email myself a test". Check your inbox.
-3. Make a draft to yourself, approve it, send. Try to edit it after approving: it should ask for approval again.
+## A. Install and start (10 minutes per computer)
+1. Get the installers: on GitHub open the **Actions** tab, open the latest green run of pull request 8, scroll to **Artifacts**, download the one for your computer. (Artifacts expire after 7 days. If they are gone, press "Re-run all jobs" on that run.)
+2. Checksums and the software bill of materials are generated and verified inside CI (the "integrity" job) and are only published with a real release. They are not part of these downloads, so there is nothing to compare yet. After the real release, compare each installer with `SHA256SUMS.txt` (Windows PowerShell: `Get-FileHash <file> -Algorithm SHA256`; Mac or Linux: `shasum -a 256 <file>`).
+3. Install on a real Windows PC, a Mac and, if you have one, a Linux PC. Accept the unsigned-app warning.
+4. Open Dohoro. Accept the first-run agreement.
+5. Follow `DEMO.md` (Teach a task, then Run on the sample portal). Every row should end as done or clearly blocked with a reason.
+6. Quit completely and open again. Your workflow and history should still be there.
+7. Uninstall. Dohoro's data folder is deliberately left behind (it is yours): `%APPDATA%\dohoro` on Windows, `~/Library/Application Support/dohoro` on Mac, `~/.config/dohoro` on Linux. Delete it yourself if you want it gone, or use Settings, Erase my data before uninstalling.
 
-## C. AI (about 3 minutes)
-Settings, AI: endpoint, model, key. Use "Explain this workflow". It should answer, and a wrong key should show a plain error with no key in it.
+## B. Real email (5 minutes)
+1. Settings, Email account: pick your provider, enter your address and an **app password** (not your normal password). Press **Save email account**.
+2. Press **Test sign-in**, then **Email myself a test**. Check your inbox.
+3. On the Email page make one message to **yourself**, review it, approve it, send. Then make another, approve it, change one word and confirm Dohoro asks for approval again.
 
-## D. A real website (about 15 minutes)
-Pick a site you are allowed to automate, with a throwaway login. Sign in through Dohoro's browser, teach a small task, review it, run once, then run a 3-row list. Confirm it stops and asks before anything that changes data. If the site is on a company network (an address like 192.168.x.x or a name without a dot), type its address in the start box when teaching: Dohoro now blocks pages from reaching private addresses unless you entered or allowed them.
+## C. Real AI service (3 minutes, optional feature)
+1. Settings, AI suggestions: endpoint, model, key. Press **Save AI service**.
+2. Open any saved workflow (Workflows) and press **Explain this workflow**. It should answer. Also try a deliberately wrong key: you should see a plain error that does not contain the key.
 
-## E. An AI agent client (about 10 minutes)
-Follow `GUIDE_MCP.md`: make an agent key, add it to your client, ask it to list workflows and prepare (not run) a task. Confirm you see it waiting for your approval.
+## D. A real website (15 minutes)
+1. Pick a site you are allowed to automate and a throwaway login. Do **not** use a bank or anything with real money.
+2. Teach a task: Teach a task, type the site's address in **Website address**, press **Start recording**, sign in and do one small task, then stop and review.
+3. Run it once, then run it on a list of 3 made-up rows. Confirm Dohoro stops and asks **before** anything that changes data.
+4. If the site lives on a company network (an address like `192.168.x.x`, or a short name with no dot): type exactly that address in **Website address**. Dohoro blocks pages from reaching private addresses unless you typed or allowed that exact one, so other private addresses should stay blocked.
 
-## F. Chrome and Edge (about 5 minutes)
-Run one workflow on a computer with Chrome and one with only Edge.
+## E. An AI agent client (10 minutes)
+Follow `GUIDE_MCP.md`: Settings, Connected agents (MCP), **Create key**, copy it into your agent tool, ask it to list workflows and **prepare** (not run) a task. Confirm the task waits in **To review** for your approval.
 
-## G. Signing (needs money and accounts, your decision)
-Windows certificate and Apple Developer ID, then the secrets listed in `RELEASE_BLOCKERS.md`. Without them the installers stay unsigned.
+## F. Chrome and Edge (5 minutes)
+Run one workflow on a computer with Google Chrome and one with only Microsoft Edge installed.
 
-## H. Legal and site
-Have a lawyer read the terms and privacy pages. Turn on GitHub Pages (Settings, Pages, branch `main`, folder `/docs`) and add the description and topics.
+## G. Signing (needs money and accounts: your decision)
+Buy a Windows code-signing certificate and join the Apple Developer Program, then add the repository secrets listed in `RELEASE_BLOCKERS.md` (items 7 and 8). Never send those to anyone. After that, CI signs the installers by itself. Until then, keep telling users to expect the warning.
 
-## I. Release
-When A to F pass: merge the pull request. Merging to `main` builds and publishes the release by itself.
+## H. Behind a company web proxy (only if you use one)
+Dohoro's network filter reads the standard `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` environment variables and sends public traffic on through that proxy. It does **not** read Windows or macOS system proxy settings or automatic-configuration (PAC) files. On such a network, set those variables before starting Dohoro and run check D. If sites do not load, report it with what your IT team says the proxy address and type are (a plain `http://` proxy is supported; `https://` and SOCKS proxies are not).
+
+## I. Legal and the project page
+Have a qualified lawyer read `terms.html`, `privacy.html` and `src/lib/legal.ts`. Turn on GitHub Pages (Settings, Pages, branch `main`, folder `/docs`) and add the repository description and topics. The GitHub API refuses these from the build environment.
+
+## J. Release decision
+When A to F pass (H if it applies), merge pull request 8. **Merging to `main` builds and publishes the release automatically**, so merge only when you mean it. Close the four dependency pull requests (#1 to #4) afterwards: their changes are already in this branch.
+
+## Network filter: what it does and does not do
+- Every page the automation browser opens is reached through a small filter on this computer, protected by a random password so no other program can use it. It refuses private and local addresses (your router, company intranet, Dohoro itself, cloud metadata) unless that exact site is one you typed or allowed.
+- It does **not** block pages from reaching public internet sites (ads, analytics), and a site you allowed can see what you type into it.
+- A site name you allowed that turns out to point at this computer is refused.
+- Through a company proxy, the proxy (not Dohoro) makes the final connection, so Dohoro can check the name but not the final address.
