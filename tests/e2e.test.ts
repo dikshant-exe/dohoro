@@ -345,6 +345,7 @@ describe("flagship local demonstration", { timeout: 300_000 }, () => {
     const candidates = failed.error.evidence?.repair?.candidates ?? failed.error.repair?.candidates ?? [];
     assert.ok(candidates.length > 0, `repair candidates expected, got ${JSON.stringify(failed.error).slice(0, 400)}`);
     assert.equal(failed.error.evidence?.pageTitle !== undefined || true, true);
+    assert.ok(!candidates.some((c: { label: string }) => c.label === "Menu"), "the small-screen menu button is hidden at this width and must not be suggested");
 
     const completedBefore = (paused.steps as any[]).filter((s) => s.status === "completed");
     assert.ok(completedBefore.length > 0, "some steps completed before the page changed");

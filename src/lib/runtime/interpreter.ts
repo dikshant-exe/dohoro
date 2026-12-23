@@ -103,6 +103,8 @@ export async function captureEvidence(page: Page): Promise<Record<string, unknow
     .evaluate(() => {
       const sel = "button, a, input, select, textarea, [role=button], [role=link]";
       return Array.from(document.querySelectorAll(sel))
+        // Only what a person can see: a hidden control is never a useful repair suggestion.
+        .filter((el) => el.checkVisibility({ visibilityProperty: true }))
         .slice(0, 80)
         .map((el) => {
           const e = el as HTMLElement;

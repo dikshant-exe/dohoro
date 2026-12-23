@@ -2,7 +2,16 @@
 
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Panel, PanelHead, StatusChip, Btn } from "@/components/ui";
+import { Panel, PanelHead, StatusChip, Btn, Notice, PageHeader, statusLabel } from "@/components/ui";
+
+const ERROR_TITLE: Record<string, string> = {
+  "partial-failure": "Some rows need attention",
+  "no-eligible-rows": "No row could be run",
+  "some-rejected": "Finished, with rows you rejected",
+  rejected: "Rejected by you",
+  "browser-unavailable": "The browser could not start",
+  "review-required": "Review the workflow first",
+};
 
 interface StepRow {
   id: string;
@@ -160,33 +169,27 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
   })();
 
   return (
-    <main className="space-y-6 pt-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="mt-2 text-2xl font-semibold">
-            {run.mode === "batch" ? `Batch · ${run.csvName ?? "import.csv"}` : "Single run"}
-            <span className="ml-3 align-middle text-sm font-semibold text-[var(--ink-soft)]">{workflow?.name}</span>
-          </h1>
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[var(--ink-soft)]">
-            <StatusChip status={run.status} />
-            <span>workflow v{run.workflowVersion}</span>
-            <span>elapsed {elapsedLabel}</span>
-            {execution.active ? <span className="font-semibold text-[var(--accent)]">Running now</span> : null}
-          </div>
+    <main className="space-y-6 pt-7">
+      <PageHeader title={run.mode === "batch" ? `Batch · ${run.csvName ?? "import.csv"}` : "Single run"} lead={workflow?.name}>
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-[0.8125rem] text-[var(--ink-soft)]">
+          <StatusChip status={run.status} />
+          <span>Workflow version {run.workflowVersion}</span>
+          <span className="tnum">Elapsed {elapsedLabel}</span>
+          {execution.active ? <span className="font-semibold text-[var(--accent)]">Running now</span> : null}
         </div>
-        <div className="flex flex-wrap gap-2">
+      </PageHeader>
+      <div className="!mt-4 flex flex-wrap gap-2">
           <Btn variant="ghost" onClick={() => control("pause")} disabled={!execution.active}>Pause</Btn>
-          <Btn variant="ghost" onClick={() => control("resume")} disabled={execution.active || ["completed", "cancelled"].includes(run.status)}>
-            Resume
+          <Btn variant="ghost" onClick={() => control("resume")} disabled={execution.active || !["queued", "paused", "interrupted", "running"].includes(run.status)}>
+            {run.status === "queued" ? "Start" : "Resume"}
           </Btn>
-          <Btn variant="danger" onClick={() => control("cancel")} disabled={["completed", "cancelled"].includes(run.status)}>Cancel</Btn>
+          <Btn variant="danger" onClick={() => control("cancel")} disabled={["completed", "cancelled", "failed", "rejected", "preflight-blocked"].includes(run.status)}>Cancel</Btn>
           <Btn variant="ghost" href={`/runs/new?workflowId=${state.run.workflowId}`}>Run again</Btn>
           <Btn variant="ghost" href={`/api/runs/${id}/export`}>Export results</Btn>
-          <Btn variant="ghost" href="/inbox">Review inbox</Btn>
-        </div>
+          <Btn variant="quiet" href="/inbox">Review inbox</Btn>
       </div>
 
-      {error && <p className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
+      {error && <Notice tone="bad">{error}</Notice>}
 
       {execution.interrupted && (
         <div className="rounded-md border border-orange-400 bg-orange-50 px-4 py-3 text-sm text-orange-950">
@@ -233,14 +236,14 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
 
       {run.status === "awaiting-review" && (
         <div className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-950">
-          Execution finished. <Link href="/inbox" className="font-medium underline">Open the review inbox</Link> to inspect, edit and approve each
-          prepared result.
+          Steps have finished, but nothing is delivered yet. <Link href="/inbox" className="font-medium underline">Open the review inbox</Link> to check,
+          approve and deliver each result.
         </div>
       )}
 
       {run.error && run.status !== "running" && (
-        <div className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
-          <p className="font-medium">{run.error.code}</p>
+        <div className={`rounded-lg border px-4 py-3 text-sm ${run.status === "completed" ? "border-amber-300 bg-amber-50 text-amber-950" : "border-red-300 bg-red-50 text-red-900"}`}>
+          <p className="font-semibold">{ERROR_TITLE[run.error.code] ?? "This run hit a problem"}</p>
           <p className="mt-1">{run.error.message}</p>
           {run.error.hint && <p className="mt-1 text-xs">{run.error.hint}</p>}
         </div>
@@ -255,7 +258,7 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
               <div className="flex flex-wrap gap-1.5">
                 {Object.entries(counts).map(([k, v]) => (
                   <span key={k} className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-700">
-                    {k}: {v}
+                    {statusLabel(k)}: {v}
                   </span>
                 ))}
               </div>
@@ -361,12 +364,12 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
                     </div>
                   )}
                   {s.output && Object.keys(s.output).length > 0 && (
-                    <div className="mt-2 rounded border border-[var(--line)] bg-white px-3 py-2">
-                      <p className="text-[10px] font-medium text-[var(--ink-soft)]">Output</p>
+                    <details className="mt-1.5">
+                      <summary className="text-xs font-medium text-[var(--ink-soft)]">Output</summary>
                       <pre className="mt-1 overflow-x-auto whitespace-pre-wrap font-mono text-[11px] text-[var(--ink)]">
                         {JSON.stringify(s.output, null, 1)}
                       </pre>
-                    </div>
+                    </details>
                   )}
                   {s.evidence && (
                     <details className="mt-1.5">
@@ -411,7 +414,7 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
           <Panel>
             <PanelHead title="Run facts" />
             <ul className="space-y-2 p-5 text-xs text-[var(--ink-soft)]">
-              <li>Run <span className="font-mono text-[var(--ink)]">{run.id}</span></li>
+              <li className="break-all">Run <span className="font-mono text-[var(--ink)]">{run.id}</span></li>
               <li>Workflow version pinned at start: <strong className="text-[var(--ink)]">v{run.workflowVersion}</strong></li>
               <li>Completed steps are checkpointed and never replayed on resume.</li>
               <li>External writes are classified and never retried blindly; ambiguous outcomes are reconciled or sent to review.</li>

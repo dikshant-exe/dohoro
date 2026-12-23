@@ -60,9 +60,9 @@ export default function HistoryPage() {
   const shown = (runs ?? []).filter((r) => match(r.status) && `${r.workflowName} ${r.csvName ?? ""}`.toLowerCase().includes(query.toLowerCase()));
 
   return (
-    <main className="space-y-6 pt-6">
+    <main className="space-y-6 pt-7">
       <div>
-        <h1 className="text-2xl font-semibold">History</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight">History</h1>
         <p className="mt-1 text-sm text-[var(--ink-soft)]">Everything that has been run, newest first.</p>
       </div>
       <div className="flex flex-wrap gap-2">

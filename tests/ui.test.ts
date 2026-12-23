@@ -153,6 +153,45 @@ describe("screens", () => {
     await expect(page.getByText(first.label ?? first.id, { exact: false })).toBeVisible();
   });
 
+  it("on a small screen the menu opens, goes somewhere and closes itself", async () => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(BASE + "/");
+    const settings = page.getByRole("link", { name: "Settings", exact: true });
+    assert.equal(await settings.isVisible(), false);
+    await page.getByRole("button", { name: /^Menu/ }).click();
+    await settings.click();
+    await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+    const history = page.getByRole("link", { name: "History", exact: true });
+    await poll(async () => !(await history.isVisible()), "the menu closed");
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+    assert.equal(await history.isVisible(), false, "the menu stays closed on the way back");
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
+  it("an edit on the review screen keeps the attachment on screen", async () => {
+    const input = { recipient: "hello@blueridge.example", subject: "Screen edit", message: "Before", attachment: "INV-1042" };
+    const pkg = JSON.parse(readFileSync("examples/invoice-email.dohoro.json", "utf8").replaceAll(/http:\/\/(127\.0\.0\.1|localhost):\d+/g, BASE));
+    const made = await (await fetch(`${BASE}/api/workflows`, { method: "POST", headers: auth, body: JSON.stringify(pkg) })).json();
+    const id = made.workflowIds[0];
+    await fetch(`${BASE}/api/workflows/${id}/actions`, { method: "POST", headers: auth, body: JSON.stringify({ action: "confirm-review" }) });
+    await fetch(`${BASE}/api/runs`, { method: "POST", headers: auth, body: JSON.stringify({ workflowId: id, mode: "single", input }) });
+    let item: { id: string; payload: { subject?: string } } | undefined;
+    for (let i = 0; i < 120 && !item; i++) {
+      const inbox = await (await fetch(`${BASE}/api/inbox`, { headers: auth })).json();
+      item = inbox.reviews.find((r: { payload: { subject?: string } }) => r.payload.subject === input.subject);
+      if (!item) await new Promise((r) => setTimeout(r, 500));
+    }
+    assert.ok(item, "a draft was prepared");
+    await page.goto(`${BASE}/inbox?item=${item.id}`);
+    await page.getByLabel("Body").fill("After");
+    await page.getByRole("button", { name: "Save edits" }).click();
+    await expect(page.getByText("Edited. Any previous approval")).toBeVisible();
+    await expect(page.getByRole("article")).toContainText("INV-1042.pdf");
+    await page.getByRole("button", { name: "Approve this exact content" }).click();
+    await expect(page.getByRole("button", { name: "Deliver (simulation)" })).toBeEnabled();
+  });
+
   it("the editor can add a drag step, which asks for approval by default", async () => {
     await page.goto(`${BASE}/workflows/${workflowId}`);
     await page.getByLabel("Action type").selectOption("drag");

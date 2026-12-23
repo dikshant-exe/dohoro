@@ -67,7 +67,7 @@ export default function SettingsPage() {
     });
 
   return (
-    <main className="max-w-2xl space-y-6 pt-6">
+    <main className="max-w-2xl space-y-6 pt-7">
       {damaged && (
         <div role="alert" className="rounded-md border border-[var(--warn)] p-4 text-sm">
           <p className="font-medium">Your settings file was damaged, so Dohoro started again with empty settings.</p>
@@ -80,7 +80,7 @@ export default function SettingsPage() {
         </div>
       )}
       <div>
-        <h1 className="text-2xl font-semibold">Settings</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight">Settings</h1>
         {storage && (
           <p role="status" className="mt-1 text-sm text-[var(--ink-soft)]">
             {storage.protected ? "Saved passwords and keys are locked with your operating system's secure store." : storage.reason}
@@ -91,7 +91,15 @@ export default function SettingsPage() {
       {notice && <p role="status" className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm">{notice}</p>}
       {error && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
 
-      <Panel>
+      <nav aria-label="Settings sections" className="flex flex-wrap gap-2 text-[0.8125rem]">
+        {[["email", "Email"], ["ai", "AI"], ["backup", "Backup"], ["limits", "Limits"], ["agents", "Agents"]].map(([id, label]) => (
+          <a key={id} href={`#${id}`} className="rounded-full border border-[var(--line-strong)] bg-[var(--bg-raised)] px-3 py-1 font-medium hover:bg-[var(--bg-sunken)]">
+            {label}
+          </a>
+        ))}
+      </nav>
+
+      <Panel id="email" className="scroll-mt-4">
         <PanelHead title="Email account" note="Gmail, Outlook and Yahoo need an “app password”, not your normal password. Some work and Outlook accounts block this kind of sign-in." />
         <form
           className="space-y-4 p-5"
@@ -142,7 +150,7 @@ export default function SettingsPage() {
         </form>
       </Panel>
 
-      <Panel>
+      <Panel id="ai" className="scroll-mt-4">
         <PanelHead title="AI suggestions (optional)" note="Your own account with any OpenAI-compatible service, or a local one such as Ollama. It only ever sees step names, column names and the sentence you type." />
         <form
           className="space-y-4 p-5"
@@ -167,7 +175,7 @@ export default function SettingsPage() {
         </form>
       </Panel>
 
-      <Panel>
+      <Panel id="backup" className="scroll-mt-4">
         <PanelHead title="Back up and restore" note="A backup holds your workflows, history, emails and uploaded files. It does not hold passwords, keys or website sign-ins; add those again on a new computer." />
         <div className="space-y-3 p-5">
           <Btn
@@ -213,7 +221,7 @@ export default function SettingsPage() {
         </div>
       </Panel>
 
-      <Panel>
+      <Panel id="limits" className="scroll-mt-4">
         <PanelHead title="Safety limits" note="Mail providers block accounts that send too much, and a mistake in a big file is expensive. Dohoro stops at these numbers." />
         <form
           className="grid gap-3 p-5 sm:grid-cols-2"
@@ -236,7 +244,7 @@ export default function SettingsPage() {
         </form>
       </Panel>
 
-      <Panel>
+      <Panel id="agents" className="scroll-mt-4">
         <PanelHead title="Connected agents (MCP)" note="Other AI tools that connect to Dohoro with your access token. They can never send email or approve anything, whatever you allow here." />
         <div className="space-y-3 p-5">
           {(

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Panel, PanelHead, Btn, inputCls } from "@/components/ui";
+import { Panel, PanelHead, Btn, Notice, PageHeader, Empty, inputCls } from "@/components/ui";
 
 interface Wf {
   id: string;
@@ -111,44 +111,44 @@ export default function LibraryPage() {
   );
 
   return (
-    <main className="space-y-6 pt-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="mt-2 text-2xl font-semibold">Workflows</h1>
-          <p className="mt-1 max-w-2xl text-sm text-[var(--ink-soft)]">
-            Open, copy, or share a workflow as a file. Passwords, keys and run history are never included.
-          </p>
-        </div>
-        <label className="cursor-pointer rounded-md border border-[var(--line)] bg-white px-3.5 py-2 text-sm font-semibold hover:bg-stone-50">
-          Import package
-          <input
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])}
-          />
-        </label>
-      </div>
+    <main className="space-y-6 pt-7">
+      <PageHeader
+        title="Workflows"
+        lead="Open, copy, or share a workflow as a file. Passwords, keys and run history are never included."
+        actions={
+          <>
+            <label className="inline-flex min-h-9 cursor-pointer items-center rounded-lg border border-[var(--line-strong)] bg-[var(--bg-raised)] px-3.5 text-sm font-medium hover:bg-[var(--bg-sunken)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--accent)]">
+              Import package
+              <input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
+            </label>
+            <Btn href="/teach">Teach a task</Btn>
+          </>
+        }
+      />
 
-      <input className={`${inputCls} max-w-md`} placeholder="Search workflows…" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <input className={`${inputCls} max-w-md`} placeholder="Search workflows…" aria-label="Search workflows" value={query} onChange={(e) => setQuery(e.target.value)} />
 
-      {message && <p className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{message}</p>}
-      {error && <p className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
+      {message && <Notice tone="ok">{message}</Notice>}
+      {error && <Notice tone="bad">{error}</Notice>}
 
       <Panel>
         <PanelHead title={`${filtered.length} workflow(s)`} note="Every edit saves a new version" />
         <ul className="divide-y divide-[var(--line)]">
-          {filtered.length === 0 && <li className="px-5 py-8 text-sm text-[var(--ink-soft)]">{query ? `No workflows match “${query}”.` : "No workflows yet. Teach a task or import one."}</li>}
+          {filtered.length === 0 && (
+            <li>
+              <Empty icon="flow" title={query ? `No workflows match “${query}”` : "No workflows yet"} body={query ? "Try a different word, or clear the search." : "Teach a task, or import a package someone shared with you."} />
+            </li>
+          )}
           {filtered.map((w) => (
             <li key={w.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1 basis-72">
                 <div className="flex flex-wrap items-center gap-2">
-                  <a href={`/workflows/${w.id}`} className="text-sm font-medium hover:text-[var(--accent)]">{w.name}</a>
+                  <a href={`/workflows/${w.id}`} className="text-base font-semibold hover:text-[var(--accent)]">{w.name}</a>
                   <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-medium text-stone-600">
                     v{w.currentVersion}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-xs text-[var(--ink-soft)]">{w.description}</p>
+                <p className="mt-0.5 line-clamp-2 text-[0.8125rem] text-[var(--ink-soft)]">{w.description}</p>
                 <p className="mt-0.5 text-[11px] text-[var(--ink-soft)]">
                   {w.stepCount} steps · {w.inputCount} parameters · allowed: {w.allowedOrigins.map((o) => new URL(o).host + new URL(o).pathname).join(", ") || "—"}
                 </p>
@@ -165,29 +165,23 @@ export default function LibraryPage() {
         </ul>
       </Panel>
 
-      <Panel>
-        <PanelHead title="Portable package contents" note="What an export contains — and what it never contains" />
-        <div className="grid gap-4 p-5 text-sm md:grid-cols-2">
-          <div>
-            <ul className="space-y-1 text-[var(--ink-soft)]">
-              <li>✓ Workflow identity, version and description</li>
-              <li>✓ Input schema with examples and patterns</li>
-              <li>✓ Steps, locators, bindings, retries, expectations</li>
-              <li>✓ Origins, capabilities, pre/postconditions, review policy</li>
-              <li>✓ Captured evidence (unless disabled at export)</li>
-            </ul>
-          </div>
-          <div>
-            <ul className="space-y-1 text-[var(--ink-soft)]">
-              <li>✗ Credentials, API keys, tokens</li>
-              <li>✗ Cookies, session storage, authorization headers</li>
-              <li>✗ Run history, outputs and review decisions</li>
-              <li>✗ Mailbox contents and recipient lists</li>
-              <li>✗ Any secret-looking key (stripped and reported)</li>
-            </ul>
-          </div>
+      <details className="rounded-xl border border-[var(--line)] bg-[var(--bg-raised)] px-5 py-4 text-sm">
+        <summary className="font-semibold">What an exported file contains</summary>
+        <div className="mt-3 grid gap-4 text-[var(--ink-soft)] md:grid-cols-2">
+          <ul className="space-y-1">
+            <li>✓ Workflow identity, version and description</li>
+            <li>✓ Input schema and expected formats</li>
+            <li>✓ Steps, targets, bindings, retries and checks</li>
+            <li>✓ Allowed sites and review rules</li>
+          </ul>
+          <ul className="space-y-1">
+            <li>✗ Passwords, API keys, tokens, cookies</li>
+            <li>✗ Run history, outputs and review decisions</li>
+            <li>✗ What you typed while teaching</li>
+            <li>✗ Mailbox contents and recipient lists</li>
+          </ul>
         </div>
-      </Panel>
+      </details>
     </main>
   );
 }

@@ -112,9 +112,9 @@ export default function EmailPage() {
   };
 
   return (
-    <main className="space-y-6 pt-6">
+    <main className="space-y-6 pt-7">
       <div>
-        <h1 className="text-2xl font-semibold">Email</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight">Email</h1>
         <p className="mt-1 text-sm text-[var(--ink-soft)]">One message, filled in for each person on a list. You check them all before anything goes.</p>
       </div>
 

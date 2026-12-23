@@ -21,7 +21,7 @@ export default function LegalPage() {
   return (
     <main className="max-w-2xl space-y-8 pt-6">
       <div>
-        <h1 className="text-2xl font-semibold">Terms and privacy</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight">Terms and privacy</h1>
         <p className="mt-1 text-sm text-[var(--ink-soft)]">
           Version {LEGAL_VERSION}. Dohoro uses other open-source software:{" "}
           <a className="underline" href="/third-party-notices.txt">licences and notices</a>.

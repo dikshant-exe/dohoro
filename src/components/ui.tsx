@@ -1,44 +1,70 @@
 import type { ReactNode } from "react";
+import Icon, { type IconName } from "@/components/Icon";
 
-export const STATUS_TONE: Record<string, { bg: string; fg: string; dot: string; label: string }> = {
-  completed: { bg: "bg-emerald-50", fg: "text-emerald-800", dot: "bg-emerald-600", label: "Completed" },
-  recording: { bg: "bg-red-50", fg: "text-red-700", dot: "bg-red-600", label: "Recording" },
-  paused: { bg: "bg-amber-50", fg: "text-amber-800", dot: "bg-amber-600", label: "Paused" },
-  "awaiting-review": { bg: "bg-amber-50", fg: "text-amber-900", dot: "bg-amber-600", label: "Awaiting review" },
-  running: { bg: "bg-ochre-50", fg: "text-amber-900", dot: "bg-amber-700", label: "Running" },
-  queued: { bg: "bg-stone-100", fg: "text-stone-700", dot: "bg-stone-500", label: "Queued" },
-  pending: { bg: "bg-stone-100", fg: "text-stone-700", dot: "bg-stone-500", label: "Pending" },
-  failed: { bg: "bg-red-50", fg: "text-red-800", dot: "bg-red-600", label: "Failed" },
-  blocked: { bg: "bg-red-50", fg: "text-red-800", dot: "bg-red-600", label: "Blocked" },
-  "needs-attention": { bg: "bg-red-50", fg: "text-red-800", dot: "bg-red-600", label: "Needs attention" },
-  "preflight-blocked": { bg: "bg-red-50", fg: "text-red-800", dot: "bg-red-600", label: "Preflight blocked" },
-  uncertain: { bg: "bg-orange-50", fg: "text-orange-900", dot: "bg-orange-600", label: "Uncertain" },
-  interrupted: { bg: "bg-orange-50", fg: "text-orange-900", dot: "bg-orange-600", label: "Interrupted" },
-  skipped: { bg: "bg-stone-100", fg: "text-stone-600", dot: "bg-stone-400", label: "Skipped" },
-  cancelled: { bg: "bg-stone-100", fg: "text-stone-600", dot: "bg-stone-400", label: "Cancelled" },
-  approved: { bg: "bg-emerald-50", fg: "text-emerald-800", dot: "bg-emerald-600", label: "Approved" },
-  rejected: { bg: "bg-red-50", fg: "text-red-800", dot: "bg-red-600", label: "Rejected" },
-  invalidated: { bg: "bg-orange-50", fg: "text-orange-900", dot: "bg-orange-600", label: "Approval invalidated" },
-  sent: { bg: "bg-emerald-50", fg: "text-emerald-800", dot: "bg-emerald-600", label: "Delivered (sim)" },
-  "email-sent": { bg: "bg-emerald-50", fg: "text-emerald-800", dot: "bg-emerald-600", label: "Sent" },
-  sending: { bg: "bg-stone-100", fg: "text-stone-700", dot: "bg-stone-500", label: "Sending" },
-  draft: { bg: "bg-stone-100", fg: "text-stone-700", dot: "bg-stone-500", label: "Draft" },
-  stopped: { bg: "bg-stone-100", fg: "text-stone-700", dot: "bg-stone-500", label: "Stopped" },
+const TONES = {
+  ok: { bg: "bg-emerald-50 ring-emerald-200", fg: "text-emerald-900", dot: "bg-emerald-600" },
+  wait: { bg: "bg-amber-50 ring-amber-200", fg: "text-amber-900", dot: "bg-amber-600" },
+  bad: { bg: "bg-red-50 ring-red-200", fg: "text-red-800", dot: "bg-red-600" },
+  warn: { bg: "bg-orange-50 ring-orange-200", fg: "text-orange-900", dot: "bg-orange-600" },
+  busy: { bg: "bg-indigo-50 ring-indigo-200", fg: "text-indigo-900", dot: "bg-indigo-600" },
+  idle: { bg: "bg-stone-100 ring-stone-200", fg: "text-stone-700", dot: "bg-stone-500" },
+} as const;
+
+const STATUS: Record<string, [keyof typeof TONES, string]> = {
+  completed: ["ok", "Completed"],
+  recording: ["bad", "Recording"],
+  paused: ["wait", "Paused"],
+  "awaiting-review": ["wait", "Awaiting review"],
+  running: ["busy", "Running"],
+  queued: ["idle", "Queued"],
+  pending: ["idle", "Pending"],
+  failed: ["bad", "Failed"],
+  blocked: ["bad", "Blocked"],
+  "needs-attention": ["bad", "Needs attention"],
+  "preflight-blocked": ["bad", "Preflight blocked"],
+  uncertain: ["warn", "Uncertain"],
+  interrupted: ["warn", "Interrupted"],
+  skipped: ["idle", "Skipped"],
+  cancelled: ["idle", "Cancelled"],
+  approved: ["ok", "Approved"],
+  rejected: ["bad", "Rejected"],
+  invalidated: ["warn", "Approval invalidated"],
+  sent: ["ok", "Delivered (sim)"],
+  "email-sent": ["ok", "Sent"],
+  sending: ["busy", "Sending"],
+  draft: ["idle", "Draft"],
+  stopped: ["idle", "Stopped"],
 };
 
+export const statusLabel = (status: string) => STATUS[status]?.[1] ?? status;
+
 export function StatusChip({ status, pulse = false }: { status: string; pulse?: boolean }) {
-  const tone = STATUS_TONE[status] ?? { bg: "bg-stone-100", fg: "text-stone-700", dot: "bg-stone-500", label: status };
+  const [tone, label] = STATUS[status] ?? ["idle", status];
+  const t = TONES[tone];
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${tone.bg} ${tone.fg}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${tone.dot} ${pulse || status === "running" || status === "recording" ? "rec-dot" : ""}`} />
-      {tone.label}
+    <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${t.bg} ${t.fg}`}>
+      <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${t.dot} ${pulse || status === "running" || status === "recording" ? "rec-dot" : ""}`} />
+      {label}
     </span>
   );
 }
 
-export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
+export function PageHeader({ title, lead, actions, children }: { title: ReactNode; lead?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
-    <section className={`rounded-md border border-[var(--line)] bg-[var(--bg-raised)] ${className}`}>
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="text-[1.75rem] font-semibold leading-tight">{title}</h1>
+        {lead && <p className="mt-1.5 max-w-2xl text-[0.9375rem] leading-relaxed text-[var(--ink-soft)]">{lead}</p>}
+        {children}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </header>
+  );
+}
+
+export function Panel({ children, className = "", id }: { children: ReactNode; className?: string; id?: string }) {
+  return (
+    <section id={id} className={`rounded-xl border border-[var(--line)] bg-[var(--bg-raised)] shadow-[0_1px_2px_rgb(29_28_26/0.04)] ${className}`}>
       {children}
     </section>
   );
@@ -46,12 +72,28 @@ export function Panel({ children, className = "" }: { children: ReactNode; class
 
 export function PanelHead({ title, note, right }: { title: string; note?: ReactNode; right?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] px-5 py-4">
-      <div>
-        <h2 className="text-sm font-medium text-[var(--ink)]">{title}</h2>
-        {note && <p className="mt-0.5 text-xs text-[var(--ink-soft)]">{note}</p>}
+    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-[var(--line)] px-5 py-3.5">
+      <div className="min-w-0">
+        <h2 className="text-[0.9375rem] font-semibold">{title}</h2>
+        {note && <p className="mt-0.5 text-[0.8125rem] leading-snug text-[var(--ink-soft)]">{note}</p>}
       </div>
       {right}
+    </div>
+  );
+}
+
+const NOTICE = {
+  ok: "border-emerald-300 bg-emerald-50 text-emerald-950",
+  wait: "border-amber-300 bg-amber-50 text-amber-950",
+  bad: "border-red-300 bg-red-50 text-red-900",
+  info: "border-indigo-200 bg-[var(--accent-soft)] text-[var(--ink)]",
+} as const;
+
+/** A message about what happened or what to do. Errors are announced at once, the rest politely. */
+export function Notice({ tone, children, className = "" }: { tone: keyof typeof NOTICE; children: ReactNode; className?: string }) {
+  return (
+    <div role={tone === "bad" ? "alert" : "status"} className={`rounded-lg border px-4 py-3 text-sm ${NOTICE[tone]} ${className}`}>
+      {children}
     </div>
   );
 }
@@ -76,12 +118,12 @@ export function Btn({
   className?: string;
 }) {
   const base =
-    `inline-flex items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${className}`;
+    `inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${className}`;
   const styles = {
-    primary: "bg-[var(--accent)] text-white hover:brightness-110",
-    ghost: "border border-[var(--line)] bg-white text-[var(--ink)] hover:bg-stone-50",
-    danger: "border border-red-300 bg-red-50 text-red-800 hover:bg-red-100",
-    quiet: "text-[var(--ink-soft)] hover:text-[var(--ink)] hover:bg-stone-100",
+    primary: "bg-[var(--accent)] text-white enabled:hover:bg-[var(--accent-strong)] [a&]:hover:bg-[var(--accent-strong)]",
+    ghost: "border border-[var(--line-strong)] bg-[var(--bg-raised)] text-[var(--ink)] enabled:hover:bg-[var(--bg-sunken)] [a&]:hover:bg-[var(--bg-sunken)]",
+    danger: "border border-red-300 bg-red-50 text-red-800 enabled:hover:bg-red-100",
+    quiet: "text-[var(--ink-soft)] enabled:hover:bg-[var(--bg-sunken)] enabled:hover:text-[var(--ink)] [a&]:hover:bg-[var(--bg-sunken)]",
   }[variant];
   if (href) {
     return (
@@ -97,12 +139,15 @@ export function Btn({
   );
 }
 
-export function Empty({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
+export function Empty({ title, body, action, icon = "inbox" }: { title: string; body: string; action?: ReactNode; icon?: IconName }) {
   return (
-    <div className="rounded-md border border-dashed border-[var(--line)] bg-white/60 px-6 py-8 text-center">
-      <p className="font-semibold text-[var(--ink)]">{title}</p>
-      <p className="mx-auto mt-1 max-w-prose text-sm text-[var(--ink-soft)]">{body}</p>
-      {action && <div className="mt-4 flex justify-center gap-2">{action}</div>}
+    <div className="px-6 py-10 text-center">
+      <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[var(--bg-sunken)] text-[var(--ink-soft)]">
+        <Icon name={icon} className="h-5 w-5" />
+      </span>
+      <p className="mt-3 font-semibold">{title}</p>
+      <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--ink-soft)]">{body}</p>
+      {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
 }
@@ -110,7 +155,7 @@ export function Empty({ title, body, action }: { title: string; body: string; ac
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="text-xs font-medium text-[var(--ink-soft)]">{label}</span>
+      <span className="text-[0.8125rem] font-medium">{label}</span>
       <div className="mt-1">{children}</div>
       {hint && <span className="mt-1 block text-xs text-[var(--ink-soft)]">{hint}</span>}
     </label>
@@ -118,4 +163,4 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 }
 
 export const inputCls =
-  "w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-blue-200";
+  "w-full rounded-lg border border-[var(--line-strong)] bg-white px-3 py-2 text-sm text-[var(--ink)] placeholder:text-stone-500 outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-indigo-200 read-only:bg-[var(--bg-sunken)]";
