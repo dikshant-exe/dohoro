@@ -21,6 +21,7 @@ import {
   patchStep,
 } from "@/lib/store";
 import type { WorkflowSpec, WorkflowStep } from "@/lib/workflow/schema";
+import { batchSummary, draftOutcome, REJECTED } from "@/lib/runtime/settle";
 import { describeTarget, executeStep, StepError, withSim, type StepErrorShape } from "@/lib/runtime/interpreter";
 
 /**
@@ -167,7 +168,7 @@ class RunExecutor {
   async start() {
     const run = await getRun(this.runId);
     if (!run) return;
-    if (["completed", "cancelled", "failed"].includes(run.status)) return;
+    if (["completed", "cancelled", "failed", "rejected"].includes(run.status)) return;
     const spec = await getSpec(run.workflowId, run.workflowVersion);
     if (!spec) {
       await patchRun(this.runId, {
@@ -573,12 +574,13 @@ class RunExecutor {
       await patchBatchItem(itemId, { status: "interrupted" });
       return;
     }
-    if (uncertain || itemReviews.some((r) => r.status === "pending" || r.status === "invalidated")) {
+    const outcome = draftOutcome(itemReviews);
+    if (outcome === "waiting" || (uncertain && !outcome)) {
       await patchBatchItem(itemId, { status: "awaiting-review", finishedAt: new Date() });
       return;
     }
-    if (spec.review.required && itemReviews.length && itemReviews.every((r) => r.status === "approved")) {
-      await patchBatchItem(itemId, { status: "completed", finishedAt: new Date() });
+    if (outcome === "rejected") {
+      await patchBatchItem(itemId, { status: "rejected", error: REJECTED, finishedAt: new Date() });
       return;
     }
     await patchBatchItem(itemId, { status: "completed", finishedAt: new Date() });
@@ -620,9 +622,13 @@ class RunExecutor {
       await patchRun(this.runId, { status: "failed", error: failed.error, finishedAt: new Date() });
       return;
     }
-    const itemReviews = await listReviews(this.runId);
-    if (spec.review.required && itemReviews.some((r) => r.status === "pending")) {
+    const outcome = draftOutcome(await listReviews(this.runId));
+    if (spec.review.required && outcome === "waiting") {
       await patchRun(this.runId, { status: "awaiting-review", finishedAt: new Date() });
+      return;
+    }
+    if (outcome === "rejected") {
+      await patchRun(this.runId, { status: "rejected", error: REJECTED, finishedAt: new Date() });
       return;
     }
     await patchRun(this.runId, { status: "completed", finishedAt: new Date(), error: null });
@@ -647,32 +653,11 @@ class RunExecutor {
       await patchRun(this.runId, { status: "paused" });
       return;
     }
-    const awaiting = items.filter((i) => i.status === "awaiting-review").length;
-    const failed = items.filter((i) => i.status === "failed").length;
-    const completed = items.filter((i) => i.status === "completed").length;
-    const blocked = items.filter((i) => i.status === "blocked").length;
-    const anyRunningLeft = items.some((i) => i.status === "pending");
-    if (anyRunningLeft) {
+    if (items.some((i) => i.status === "pending")) {
       await patchRun(this.runId, { status: "paused" });
       return;
     }
-    if (awaiting > 0) {
-      await patchRun(this.runId, { status: "awaiting-review", finishedAt: new Date() });
-      return;
-    }
-    if (failed + blocked > 0) {
-      await patchRun(this.runId, {
-        status: "needs-attention",
-        error: {
-          code: "partial-failure",
-          message: `${failed} item(s) failed and ${blocked} were blocked by preflight. ${completed} completed.`,
-          hint: "Open the run to see each item's explanation, fix the source data, and rerun only the eligible items.",
-        },
-        finishedAt: new Date(),
-      });
-      return;
-    }
-    await patchRun(this.runId, { status: "completed", finishedAt: new Date(), error: null });
+    await patchRun(this.runId, { ...batchSummary(items), finishedAt: new Date() });
   }
 }
 

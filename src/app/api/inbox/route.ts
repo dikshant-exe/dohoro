@@ -25,10 +25,10 @@ export async function GET() {
         createdAt: r.createdAt,
         decidedAt: r.decidedAt,
         workflowName: wf?.name ?? "Unknown workflow",
-        rowKey: null as string | null,
+        runStatus: run?.status ?? null,
       };
     }),
   );
-  return NextResponse.json({ reviews: out, pending: out.filter((r) => r.status === "pending" || r.status === "invalidated").length });
+  return NextResponse.json({ reviews: out, pending: out.filter((r) => r.runStatus !== "cancelled" && (r.status === "pending" || r.status === "invalidated")).length });
 }
 

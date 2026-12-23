@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { attachmentHash, dropUnsent } from "@/lib/email/outbox";
 import { decideReview, recordApprovedFile, getRun, getReview, listReviews, patchBatchItem, patchRun } from "@/lib/store";
 import { startRun } from "@/lib/runtime/runner";
+import { settleRun } from "@/lib/runtime/settle";
 import { jsonError, messageOf, readJson } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +29,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return jsonError("This action cannot be edited. Reject it and run again with the right values.");
     }
     const before = await getReview(id);
-    if (before?.kind === "structured-change" && (await getRun(before.runId))?.status === "cancelled") {
+    if (before && action !== "reject" && (await getRun(before.runId))?.status === "cancelled") {
       return jsonError("That run was cancelled, so there is nothing to approve.", 409);
     }
     const updated = await decideReview(id, action, body.payload);
@@ -50,6 +51,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         }
       }
     }
+    await settleRun(updated.runId);
     // Your answer releases (or cancels) the action that was waiting for it.
     if (updated.kind === "structured-change" && action !== "edit") {
       if (updated.batchItemId) await patchBatchItem(updated.batchItemId, { status: "pending", finishedAt: null });

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { outbox } from "@/db/schema";
-import { getReview, hashContent } from "@/lib/store";
+import { getReview, getRun, hashContent, markReview } from "@/lib/store";
+import { settleRun } from "@/lib/runtime/settle";
 import { attachmentHash, check, dropUnsent, messageHash, sendApproved } from "@/lib/email/outbox";
 import { jsonError, messageOf } from "@/lib/api";
 
@@ -16,6 +17,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const p = review.payload as { subject?: string; body?: string; attachments?: { label: string }[] };
   const hash = hashContent({ to: review.recipient ?? null, subject: p.subject ?? null, body: p.body ?? null, attachments: p.attachments ?? null });
   if (review.status !== "approved" || review.approvedHash !== hash) return jsonError("Approve this draft first.", 409);
+  if ((await getRun(review.runId))?.status === "cancelled") return jsonError("That run was cancelled, so nothing from it is sent.", 409);
   const attached = p.attachments?.[0]?.label;
   if (attached) {
     const approvedFile = (review.payload as { approvedFileHash?: string | null }).approvedFileHash;
@@ -45,6 +47,8 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     }
     const [after] = await db.select().from(outbox).where(eq(outbox.id, row!.id));
     if (after?.status !== "sent") return jsonError(after?.error ?? row!.error ?? "The email was not sent.", 502);
+    await markReview(id, { sentAt: new Date().toISOString() });
+    await settleRun(review.runId);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return jsonError(messageOf(err));

@@ -309,17 +309,24 @@ export async function recordApprovedFile(id: string, fileHash: string | null) {
 export async function decideReview(id: string, decision: "approve" | "reject" | "edit", payload?: Record<string, unknown>) {
   const row = await getReview(id);
   if (!row) throw new Error("Review item not found");
+  if (row.payload.sentAt) throw new Error("This email was already sent, so it can no longer change.");
+  if (decision === "reject" && row.payload.deliveredAt) throw new Error("This draft was already delivered, so there is nothing left to reject.");
   if (decision === "edit") {
     if (!payload) throw new Error("Edited payload required");
+    if (typeof payload.subject !== "string" || typeof payload.body !== "string") throw new Error("An edit needs a subject and a body.");
+    // Only the words can change. The recipient, the attachments and where the draft lives stay as prepared.
+    const next: Record<string, unknown> = { ...row.payload, subject: payload.subject, body: payload.body };
+    delete next.approvedFileHash;
+    delete next.deliveredAt; // the new words have not been delivered
     const contentHash = hashContent({
       to: row.recipient ?? null,
-      subject: payload.subject ?? null,
-      body: payload.body ?? null,
-      attachments: payload.attachments ?? null,
+      subject: next.subject ?? null,
+      body: next.body ?? null,
+      attachments: next.attachments ?? null,
     });
     const [updated] = await db
       .update(reviewItems)
-      .set({ payload, contentHash, status: "pending", approvedHash: null, decidedAt: null })
+      .set({ payload: next, contentHash, status: "pending", approvedHash: null, decidedAt: null })
       .where(eq(reviewItems.id, id))
       .returning();
     return updated!;
@@ -337,9 +344,16 @@ export async function decideReview(id: string, decision: "approve" | "reject" | 
   return updated!;
 }
 
+/** Remember that a draft left the review inbox, so it is never delivered or changed again. */
+export async function markReview(id: string, mark: { deliveredAt: string } | { sentAt: string }) {
+  const row = await getReview(id);
+  if (row) await db.update(reviewItems).set({ payload: { ...row.payload, ...mark } }).where(eq(reviewItems.id, id));
+}
+
 export async function listReviewsNeedingAction() {
   const rows = await db.select().from(reviewItems).orderBy(desc(reviewItems.createdAt));
-  return rows.filter((r) => r.status === "pending" || r.status === "invalidated");
+  const cancelled = new Set((await db.select({ id: runs.id }).from(runs).where(eq(runs.status, "cancelled"))).map((r) => r.id));
+  return rows.filter((r) => !cancelled.has(r.runId) && (r.status === "pending" || r.status === "invalidated"));
 }
 
 /* ---------------------------------------------------------------------- mailbox */

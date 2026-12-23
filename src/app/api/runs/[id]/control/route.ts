@@ -22,6 +22,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
   try {
     if (action === "resume") {
+      if (["completed", "cancelled", "rejected", "preflight-blocked"].includes(run.status)) {
+        return jsonError(`A ${run.status} run cannot be resumed. Start a new run instead.`, 409);
+      }
       if (isRunActive(id)) return NextResponse.json({ status: run.status, active: true });
       await patchRun(id, { status: "queued", error: null });
       void startRun(id);
