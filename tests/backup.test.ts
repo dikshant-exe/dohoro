@@ -25,6 +25,29 @@ const names = async (file: string) => {
 };
 
 describe("backup and restore", () => {
+  it("keeps a sent draft as history, and asks again for one only practice-delivered", async () => {
+    const { db } = await import("../src/db");
+    const { migrate } = await import("drizzle-orm/libsql/migrator");
+    await migrate(db, { migrationsFolder: "drizzle" });
+    const { reviewItems } = await import("../src/db/schema");
+    const { createWorkflowFromSpec, createRun } = await import("../src/lib/store");
+    const { validateSpec } = await import("../src/lib/workflow/schema");
+    const { createBackup, stageRestore } = await import("../src/lib/backup");
+    const { pendingDir } = await import("../src/lib/restore");
+    const c = validateSpec(spec("Sent one"));
+    if (!c.ok) throw new Error("spec");
+    const wf = await createWorkflowFromSpec(c.spec, { note: "t" });
+    const run = await createRun({ workflowId: wf!.id, workflowVersion: 1, mode: "single", input: {} });
+    const row = (title: string, payload: Record<string, unknown>) => ({ runId: run.id, kind: "email-draft", title, payload, status: "approved", contentHash: "h", approvedHash: "h" });
+    await db.insert(reviewItems).values([row("sent", { sentAt: "2026-01-01" }), row("practice", { deliveredAt: "2026-01-01" })]);
+    await stageRestore(await createBackup());
+    const client = createClient({ url: `file:${join(pendingDir(), "doneonce.db")}` });
+    const got = (await client.execute("SELECT title, status, payload FROM review_items ORDER BY title")).rows.map((r) => [r[0], r[1], JSON.parse(String(r[2]))]);
+    client.close();
+    rmSync(pendingDir(), { recursive: true, force: true });
+    assert.deepEqual(got, [["practice", "pending", {}], ["sent", "approved", { sentAt: "2026-01-01" }]]);
+  });
+
   it("never carries approvals, and refuses a database with triggers", async () => {
     const { db } = await import("../src/db");
     const { migrate } = await import("drizzle-orm/libsql/migrator");

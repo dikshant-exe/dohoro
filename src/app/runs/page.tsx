@@ -20,6 +20,7 @@ const FILTERS = [
   { value: "problem", label: "Problems", match: (s: string) => ["failed", "needs-attention", "interrupted", "preflight-blocked", "paused"].includes(s) },
   { value: "review", label: "Waiting for review", match: (s: string) => s === "awaiting-review" },
   { value: "done", label: "Completed", match: (s: string) => s === "completed" },
+  { value: "rejected", label: "Rejected", match: (s: string) => s === "rejected" },
 ];
 
 export default function HistoryPage() {

@@ -147,7 +147,8 @@ export async function stageRestore(blob: Buffer, ownPort = process.env.DONEONCE_
       if ("error" in safe) throw new Error("spec");
       await client.execute({ sql: "UPDATE workflow_versions SET spec = ? WHERE id = ?", args: [JSON.stringify(safe.spec), row[0] as string] });
     }
-    await client.execute("UPDATE review_items SET status = 'pending', approved_hash = NULL, decided_at = NULL WHERE status = 'approved'");
+    // What was already sent stays as history (the send route refuses it). Everything else needs approval again.
+    await client.execute("UPDATE review_items SET status = 'pending', approved_hash = NULL, decided_at = NULL, payload = json_remove(payload, '$.deliveredAt') WHERE status = 'approved' AND json_extract(payload, '$.sentAt') IS NULL");
     await client.execute("UPDATE outbox SET status = 'draft', approved_hash = NULL WHERE status = 'approved'");
     // A send that was in progress has an unknown outcome. It must never be sent again silently.
     await client.execute("UPDATE outbox SET status = 'uncertain' WHERE status = 'sending'");

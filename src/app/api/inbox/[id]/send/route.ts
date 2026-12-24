@@ -16,6 +16,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   if (!review || review.kind === "structured-change") return jsonError("Draft not found", 404);
   const p = review.payload as { subject?: string; body?: string; attachments?: { label: string }[] };
   const hash = hashContent({ to: review.recipient ?? null, subject: p.subject ?? null, body: p.body ?? null, attachments: p.attachments ?? null });
+  if ((review.payload as { sentAt?: string }).sentAt) return jsonError("This email was already sent.", 409);
   if (review.status !== "approved" || review.approvedHash !== hash) return jsonError("Approve this draft first.", 409);
   if ((await getRun(review.runId))?.status === "cancelled") return jsonError("That run was cancelled, so nothing from it is sent.", 409);
   const attached = p.attachments?.[0]?.label;
