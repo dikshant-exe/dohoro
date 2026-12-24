@@ -60,14 +60,16 @@ function Inbox() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadFailed, setLoadFailed] = useState("");
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/inbox").catch(() => null);
-    const data = await res?.json().catch(() => null);
-    if (res?.ok && data) {
-      const list: Review[] = data.reviews ?? [];
+    try {
+      const list = (await call<{ reviews?: Review[] }>("/api/inbox")).reviews ?? [];
       setReviews(list);
+      setLoadFailed("");
       setSelectedId((cur) => cur ?? list.find((r) => groupOf(r) === "waiting")?.id ?? list[0]?.id ?? null);
+    } catch (e) {
+      setLoadFailed((e as Error).message);
     }
   }, []);
 
@@ -154,7 +156,8 @@ function Inbox() {
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
           <Panel className="overflow-hidden lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
-            {!reviews && <p className="p-5 text-sm text-[var(--ink-soft)]">Loading…</p>}
+            {!reviews && !loadFailed && <p className="p-5 text-sm text-[var(--ink-soft)]">Loading…</p>}
+            {loadFailed && <p role="alert" className="p-5 text-sm text-red-800">Could not load the list. {loadFailed} Trying again…</p>}
             {reviews &&
               groups.map((g) => {
                 const list = reviews.filter((r) => groupOf(r) === g.key);

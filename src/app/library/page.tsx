@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Panel, PanelHead, Btn, Notice, PageHeader, Empty, inputCls } from "@/components/ui";
+import { call } from "@/lib/client";
 
 interface Wf {
   id: string;
@@ -17,17 +18,16 @@ interface Wf {
 
 export default function LibraryPage() {
   const router = useRouter();
-  const [workflows, setWorkflows] = useState<Wf[]>([]);
+  const [workflows, setWorkflows] = useState<Wf[] | null>(null);
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
-    fetch("/api/workflows")
-      .then((r) => r.json())
+    call<{ workflows?: Wf[] }>("/api/workflows")
       .then((d) => setWorkflows(d.workflows ?? []))
-      .catch(() => setError("Could not load workflows"));
+      .catch((e: Error) => setError(`Could not load your workflows. ${e.message}`));
   }, []);
 
   useEffect(load, [load]);
@@ -103,7 +103,7 @@ export default function LibraryPage() {
     }
   };
 
-  const filtered = workflows.filter(
+  const filtered = (workflows ?? []).filter(
     (w) =>
       w.name.toLowerCase().includes(query.toLowerCase()) ||
       w.description.toLowerCase().includes(query.toLowerCase()) ||
@@ -132,9 +132,10 @@ export default function LibraryPage() {
       {error && <Notice tone="bad">{error}</Notice>}
 
       <Panel>
-        <PanelHead title={`${filtered.length} workflow(s)`} note="Every edit saves a new version" />
+        <PanelHead title={workflows ? `${filtered.length} ${filtered.length === 1 ? "workflow" : "workflows"}` : "Workflows"} note="Every edit saves a new version" />
         <ul className="divide-y divide-[var(--line)]">
-          {filtered.length === 0 && (
+          {!workflows && !error && <li className="px-5 py-6 text-sm text-[var(--ink-soft)]">Loading…</li>}
+          {workflows && filtered.length === 0 && (
             <li>
               <Empty icon="flow" title={query ? `No workflows match “${query}”` : "No workflows yet"} body={query ? "Try a different word, or clear the search." : "Teach a task, or import a package someone shared with you."} />
             </li>

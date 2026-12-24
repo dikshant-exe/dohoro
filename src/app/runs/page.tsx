@@ -84,7 +84,7 @@ export default function HistoryPage() {
       ) : (
         <Panel>
           <ul className="divide-y divide-[var(--line)]">
-            {!runs && <li className="px-5 py-6 text-sm text-[var(--ink-soft)]">Loading…</li>}
+            {!runs && <li className="px-5 py-6 text-sm text-[var(--ink-soft)]">{error ? "Your history could not be loaded. Trying again…" : "Loading…"}</li>}
             {shown.map((r) => (
               <li key={r.id} data-testid="history-row" className="flex flex-wrap items-center gap-3 px-5 py-3">
                 <div className="min-w-0 flex-1">

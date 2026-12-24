@@ -2,6 +2,7 @@
 
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { call } from "@/lib/client";
 import { Panel, PanelHead, StatusChip, Btn, Notice, PageHeader, statusLabel } from "@/components/ui";
 
 const ERROR_TITLE: Record<string, string> = {
@@ -70,6 +71,7 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
   const { id } = use(params);
   const [state, setState] = useState<RunState | null>(null);
   const [error, setError] = useState("");
+  const [loadFailed, setLoadFailed] = useState("");
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const busy = useRef(true);
@@ -77,14 +79,13 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/runs/${id}${selectedItem ? `?item=${selectedItem}` : ""}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Failed to load run");
+      const data = await call<RunState>(`/api/runs/${id}${selectedItem ? `?item=${selectedItem}` : ""}`);
       setState(data);
+      setLoadFailed("");
       busy.current = ["queued", "running"].includes(data.run.status);
       large.current = data.items.length > 200;
     } catch (err) {
-      setError(err instanceof TypeError ? "Can’t reach Dohoro." : err instanceof Error ? err.message : String(err));
+      setLoadFailed((err as Error).message);
     }
   }, [id, selectedItem]);
 
@@ -159,7 +160,7 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
   };
 
   if (!state) {
-    return <main className="pt-10 text-sm text-[var(--ink-soft)]">{error || "Loading run…"}</main>;
+    return <main className="pt-10 text-sm text-[var(--ink-soft)]">{loadFailed || error || "Loading run…"}</main>;
   }
 
   const { run, steps, items, reviews, workflow, execution } = state;
@@ -200,7 +201,7 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
           <Btn variant="quiet" href="/inbox">Review inbox</Btn>
       </div>
 
-      {error && <Notice tone="bad">{error}</Notice>}
+      {(error || loadFailed) && <Notice tone="bad">{error || loadFailed}</Notice>}
 
       {execution.interrupted && (
         <div className="rounded-md border border-orange-400 bg-orange-50 px-4 py-3 text-sm text-orange-950">

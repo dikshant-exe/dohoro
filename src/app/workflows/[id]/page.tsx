@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Panel, PanelHead, Btn, Notice, inputCls } from "@/components/ui";
 import Icon from "@/components/Icon";
 import Link from "next/link";
+import { call } from "@/lib/client";
 import AiHelp from "@/components/AiHelp";
 import Repeat from "@/components/Repeat";
 import type { WorkflowSpec, WorkflowStep, Locator } from "@/lib/workflow/schema";
@@ -45,9 +46,7 @@ export default function StudioPage({ params }: { params: Promise<{ id: string }>
   const [tab, setTab] = useState<"steps" | "inputs" | "policy">("steps");
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/workflows/${id}`);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error ?? "Failed to load");
+    const data = await call<{ spec: WorkflowSpec; versions: { version: number; note: string; createdAt: string }[] }>(`/api/workflows/${id}`);
     setSpec(data.spec);
     setVersions(data.versions);
     setSelected((cur) => (data.spec.steps.some((s: WorkflowStep) => s.id === cur) ? cur : (data.spec.steps[0]?.id ?? null)));

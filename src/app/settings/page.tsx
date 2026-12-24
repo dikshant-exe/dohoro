@@ -86,7 +86,7 @@ export default function SettingsPage() {
             {storage.protected ? "Saved passwords and keys are locked with your operating system's secure store." : storage.reason}
           </p>
         )}
-        <p className="mt-1 text-sm text-[var(--ink-soft)]">Kept in one private file on this computer. Passwords and keys are never shown again or exported.</p>
+        <p className="mt-1 text-sm text-[var(--ink-soft)]">Passwords and keys are never shown again or exported.</p>
       </div>
       {notice && <p role="status" className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm">{notice}</p>}
       {error && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
@@ -212,7 +212,7 @@ export default function SettingsPage() {
                     const res = await fetch("/api/backup", { method: "POST", body: file });
                     const d = (await res.json().catch(() => ({}))) as { error?: string; workflows?: number; files?: number };
                     if (!res.ok) throw new Error(d.error ?? "That backup could not be used.");
-                    return `Backup checked: ${d.workflows} workflow(s) and ${d.files} file(s). Quit and reopen Dohoro to finish restoring.`;
+                    return `Backup checked: ${d.workflows} ${d.workflows === 1 ? "workflow" : "workflows"} and ${d.files} ${d.files === 1 ? "file" : "files"}. Quit and reopen Dohoro to finish restoring.`;
                   });
                 }}
               />

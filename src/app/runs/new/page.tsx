@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Panel, PanelHead, Btn, StatusChip, inputCls } from "@/components/ui";
+import { call } from "@/lib/client";
 import type { WorkflowSpec } from "@/lib/workflow/schema";
 import type { MappingEntry } from "@/lib/preflight";
 
@@ -34,7 +35,7 @@ function Setup() {
   const params = useSearchParams();
   const workflowId = params.get("workflowId");
 
-  const [workflows, setWorkflows] = useState<WfSummary[]>([]);
+  const [workflows, setWorkflows] = useState<WfSummary[] | null>(null);
   const [spec, setSpec] = useState<WorkflowSpec | null>(null);
   const [mode, setMode] = useState<"single" | "batch">("batch");
   const [single, setSingle] = useState<Record<string, string>>({});
@@ -46,7 +47,7 @@ function Setup() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    fetch("/api/workflows").then((r) => r.json()).then((d) => setWorkflows(d.workflows ?? [])).catch(() => setError("Could not load your workflows. Check that Dohoro is still running."));
+    call<{ workflows?: WfSummary[] }>("/api/workflows").then((d) => setWorkflows(d.workflows ?? [])).catch((e: Error) => setError(`Could not load your workflows. ${e.message}`));
   }, []);
 
   useEffect(() => {
@@ -137,7 +138,16 @@ function Setup() {
     URL.revokeObjectURL(a.href);
   };
 
-  if (!workflowId || !workflows.length) {
+  if (workflowId && !spec && error) {
+    return (
+      <main className="space-y-4 pt-7">
+        <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>
+        <Btn href="/runs/new" variant="ghost">Choose another workflow</Btn>
+      </main>
+    );
+  }
+
+  if (!workflowId) {
     return (
       <main className="space-y-6 pt-7">
         <div>
@@ -146,8 +156,9 @@ function Setup() {
         <Panel>
           <div className="divide-y divide-[var(--line)]">
             {error && <p role="alert" className="p-5 text-sm text-red-800">{error}</p>}
-            {workflows.length === 0 && <p className="p-5 text-sm text-[var(--ink-soft)]">No workflows yet — teach a task first.</p>}
-            {workflows.map((w) => (
+            {!workflows && !error && <p className="p-5 text-sm text-[var(--ink-soft)]">Loading…</p>}
+            {workflows?.length === 0 && <p className="p-5 text-sm text-[var(--ink-soft)]">No workflows yet — teach a task first.</p>}
+            {workflows?.map((w) => (
               <a key={w.id} href={`/runs/new?workflowId=${w.id}`} className="flex items-center justify-between px-5 py-4 hover:bg-stone-50">
                 <div>
                   <p className="text-sm font-medium">{w.name}</p>

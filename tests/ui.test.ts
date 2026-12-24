@@ -219,4 +219,21 @@ describe("screens", () => {
     await expect(page.getByLabel(/Ask me before this step/)).toBeVisible();
     assert.equal(await page.getByLabel(/Ask me before this step/).isChecked(), true);
   });
+
+  it("a list that cannot be loaded says so, and never claims to be empty", async () => {
+    await page.route("**/api/**", (r) => r.fulfill({ status: 500, body: "boom" }));
+    for (const [path, says] of [
+      ["/library", "Could not load your workflows"],
+      ["/runs", "Your history could not be loaded"],
+      ["/runs/new", "Could not load your workflows"],
+      ["/inbox", "Could not load the list"],
+      ["/runs/nope", "Something went wrong"],
+      ["/workflows/nope", "Something went wrong"],
+    ]) {
+      await page.goto(BASE + path);
+      await expect(page.getByText(says!).first()).toBeVisible();
+      assert.equal(await page.getByText(/No workflows yet|No runs yet|Nothing to review|Unexpected token|^Loading/).count(), 0, path);
+    }
+    await page.unroute("**/api/**");
+  });
 });
