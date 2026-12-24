@@ -8,7 +8,7 @@
 | Branch | `release/dohoro-v1` |
 | Pull request | #8, **open, draft**, base `main` |
 | `main` | unchanged at v0.8.6 (commit `b543896`) |
-| Head commit when this file was written | `146f157`; this file is added on top by the next commit (`git log -1` shows the real latest) |
+| Head commit | see `git log -1` |
 | Published release for this work | none. Nothing from this branch has been published or distributed |
 
 ## What Dohoro does
@@ -24,17 +24,15 @@
 - Where to look: `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`.
 
 ## Completed functionality
-Teach by recording; compile to a reviewable workflow; run on CSV (up to 5000 rows) with preflight checks; per-row approvals; email drafting, review, sending and a do-not-email list with limits; optional AI help (schema-checked replies); workflow export and import; backup and restore; website sign-in profile (encrypted while the browser is closed); MCP agent access; scheduling while the app is open; legal pages; installers and a bill of materials produced by CI. Not built on purpose: Gmail, Outlook, Sheets, Slack and Notion integrations, schedules that run while the app is closed, notifications, automatic updates (`docs/RELEASE_BLOCKERS.md`).
+Teach by recording; compile to a reviewable workflow; run on CSV (up to 5000 rows) with preflight checks; per-row approvals; email drafting, review, sending and a do-not-email list with limits; optional AI help (schema-checked replies); workflow export and import; backup and restore; website sign-in profile (encrypted while the browser is closed); MCP agent access; scheduling while the app is open; legal pages; installers and a bill of materials produced by CI. Not built on purpose: Gmail, Outlook, Sheets, Slack and Notion integrations, schedules that run while the app is closed, notifications while the app is closed, automatic updates (`docs/RELEASE_BLOCKERS.md`).
 
 ## Security improvements in this release candidate
 Three independent reviews were attempted; two returned reports and the third did not complete. Fixed and covered by tests: secrets no longer wiped by unrelated saves; restored backups validated like imports with approvals removed; imported workflows ask before acting; agents cannot read teaching examples; sent emails cannot be removed and resent; rate limits on every send path; a damaged settings file blocks email until you confirm; an attachment's hash is locked at approval; nonce-based page scripts; Electron fuses; redirect locking; restore archive limits (bomb, ratio, entry count, odd names); no local file paths in errors; private and local addresses blocked for pages in the automation browser; company proxies via `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`; only `main` can publish a release. Full table: `docs/SECURITY_AUDIT.md`. This is not a penetration test or a third-party audit.
 
 ## Latest test and CI evidence
-- **Local, `npm run test:all`:** 260 of 260 passed, 0 failed (15 test runs), run on commit `703302a`'s code. Lint: 0 errors, 1 old warning. `npm audit --omit=dev`: 0 vulnerabilities (checked in CI).
-- **CI, pull request run 51016489632 on `146f157`:** tests, Linux, Windows, macOS Intel, macOS Apple Silicon and integrity (checksums, SBOM, installer sizes) all succeeded. The Apple Silicon job was cancelled twice while waiting for a GitHub runner and passed on re-run with no code change.
-- **Push-event runs** have been cancelled several times by the same runner shortage. They are not counted as evidence.
-- Installers from CI are **unsigned**, were built on GitHub machines, and nobody has installed one by hand.
-- Exact records: `docs/V1_RELEASE_VERIFICATION.md`.
+See `docs/ACCEPTANCE.md` for the current acceptance checklist and test results.
+Installers from CI are **unsigned**, were built on GitHub machines, and nobody has installed one by hand.
+Earlier records: `docs/V1_RELEASE_VERIFICATION.md`.
 
 ## Known limitations
 See `docs/SECURITY_AUDIT.md` ("Still open, with reasons") and `docs/ULTIMATE_PRODUCT_AUDIT.md`. In short: system proxy settings and PAC files are not read; a site you allow is trusted (including what you type into it); pages can still reach public internet sites; the database and backups are not encrypted; sign-in data sits in a normal folder while the browser is open; the installers are unsigned.

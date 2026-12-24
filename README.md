@@ -7,6 +7,8 @@ It runs on your own computer.
 
 ![Batch run](docs/screenshots/batch-run.png)
 
+The picture shows version 0.9.0, which is not released yet. The current download is 0.8.6.
+
 ## Download
 
 Get the app from the **[Releases page](https://github.com/dikshant-exe/dohoro/releases/latest)**. You also need Google Chrome or Microsoft Edge.
@@ -37,7 +39,7 @@ Windows: **More info → Run anyway**. Mac: **System Settings → Privacy & Secu
 - **History** shows every run. Search, filter, open or delete.
 - Rename, copy, share or delete workflows. Download a CSV template for any workflow.
 - **Settings** can sign you out of every website.
-- A notification tells you when something new is waiting for approval.
+- While Dohoro is open in the background, a notification can tell you something new is waiting for approval.
 
 **Send email to a list**
 
@@ -60,8 +62,8 @@ Two example packages you can import are in [`examples/`](examples).
 
 ## Limits
 
-- Websites differ. Frames, pop-up tabs, drag and drop, captchas and two-step codes during a run are not handled.
-  Test each workflow on one record before running a list.
+- Websites differ. Frames from other sites are never touched, pop-up windows are closed, captchas and two-step
+  codes are not solved, and drag and drop must be added by hand. Test each workflow on one record before running a list.
 - Some sites forbid automation in their terms. Check before you use it on them.
 - If a connection drops while sending, the email is marked **uncertain** and is never resent on its own.
 - Email was tested against a local test server, and AI against a stand-in, not against live providers.

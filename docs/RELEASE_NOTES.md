@@ -1,5 +1,10 @@
 ## New in 0.9.0 (release candidate)
 
+- **New interface and website:** every screen redesigned; the review screen says what you approve, why, and what happens either way.
+- **Approvals and results are now accurate:** rejecting every draft ends a run as "Rejected"; runs with blocked or failed rows are no longer reported as completed; a cancelled run's drafts cannot be approved, delivered or sent, and it cannot be resumed; a draft is delivered once; editing a draft keeps its recipient and attachment.
+- **Page repair works on screen:** the replacement-target buttons were never shown before. Hidden controls are not suggested.
+- **CSV:** a quote that is never closed is reported instead of silently swallowing the rows after it.
+- **Restore:** drafts already sent stay as history instead of returning as pending items that could not be decided.
 - **Settings damage stops email:** if your settings file is damaged, Dohoro keeps a copy, tells you, and will not send email until you confirm.
 - **Attachments are locked at approval:** an attachment that changes after you approved the email is not sent.
 - **Stricter app shell and page policy:** Electron fuses set, scripts need a per-request nonce, only `main` can publish a release.

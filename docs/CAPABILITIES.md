@@ -22,7 +22,7 @@
 | Outside agents (MCP): own key per agent, own permissions, calls logged by name | Works; tested | Keys work for the agent endpoint only. Not tried with a real MCP client program |
 | Backup and restore (workflows, history, emails, uploaded files) | Works; tested | No passwords or sign-ins in a backup. Restore applies after a restart. Not tried across versions or on a real installed app |
 | Matching the portal's sample invoices to drafts | Sample portal only | |
-| Frames, new tabs, drag and drop, captchas | Not supported | |
+| Frames from other sites, working across several tabs, solving captchas | Not supported | |
 | Download, transform, template steps | Partial | In the format; the recorder does not create them |
 | Repeat a workflow daily or weekly | Works | Only while the app is open; steps that ask first still wait |
 | Erase all saved data | Works | Settings |
