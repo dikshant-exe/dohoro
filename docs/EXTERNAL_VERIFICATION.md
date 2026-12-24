@@ -12,17 +12,41 @@ Everything the code can prove by itself has been tested, in `npm run test:all` a
 ## What is already automated, so you do not need to check it
 - Tests, type check, lint, security audit of the shipped dependencies, and the full browser test suite, on every push.
 - Building the installer on all four platforms, starting the packaged app twice and checking saved data survives, reading the Electron security settings back from the built app, and checking checksums and the software bill of materials.
-- Mail sending against a **local test mail server only**, AI against a **stand-in server only**, and the agent interface (MCP) against **scripted calls only**. These prove the code paths, not that your real provider works. That is what checks B, C and E are for.
+- Mail sending against a **local test mail server only**, AI against a **stand-in server only**, and the agent interface (MCP) against **the official MCP SDK client and scripted calls**. These prove the code paths, not that your real provider works. That is what checks B, C and E are for.
 - The network filter against local test servers and a real Chromium (see "Network filter" below).
 
-## A. Install and start (10 minutes per computer)
+## A. Install and start (15 minutes per computer)
+Install Google Chrome or Microsoft Edge first.
+
 1. Get the installers: on GitHub open the **Actions** tab, open the latest green run of pull request 8, scroll to **Artifacts**, download the one for your computer. (Artifacts expire after 7 days. If they are gone, press "Re-run all jobs" on that run.)
 2. Checksums and the software bill of materials are generated and verified inside CI (the "integrity" job) and are only published with a real release. They are not part of these downloads, so there is nothing to compare yet. After the real release, compare each installer with `SHA256SUMS.txt` (Windows PowerShell: `Get-FileHash <file> -Algorithm SHA256`; Mac or Linux: `shasum -a 256 <file>`).
-3. Install on a real Windows PC, a Mac and, if you have one, a Linux PC. Accept the unsigned-app warning.
-4. Open Dohoro. Accept the first-run agreement.
-5. Follow `DEMO.md` (Teach a task, then Run on the sample portal). Every row should end as done or clearly blocked with a reason.
-6. Quit completely and open again. Your workflow and history should still be there.
-7. Uninstall. Dohoro's data folder is deliberately left behind (it is yours): `%APPDATA%\dohoro` on Windows, `~/Library/Application Support/dohoro` on Mac, `~/.config/dohoro` on Linux. Delete it yourself if you want it gone, or use Settings, Erase my data before uninstalling.
+3. Install, using the part below for your computer. Accept the first-run agreement.
+4. Follow `DEMO.md` (Teach a task, then Run on the sample portal). Every row should end as waiting for review, done, or blocked with a reason.
+5. Start a list run and press **Cancel** while it is running. No row should stay "pending" or "running".
+6. Settings, **Download a backup**. Then quit completely and open again: your workflow and history should still be there.
+7. **Help, Open data folder** shows where your data lives. Uninstalling leaves that folder behind on purpose; use Settings, Erase my data first if you want it gone.
+
+### Windows
+- Run `Dohoro-Setup-<version>.exe` (or `Dohoro-Portable-<version>.exe`, which needs no install).
+- SmartScreen: **More info, Run anyway**.
+- Check the file: `Get-FileHash .\Dohoro-Setup-<version>.exe -Algorithm SHA256`
+- Uninstall: Settings, Apps, Installed apps, Dohoro.
+
+### macOS, Apple chip
+- Apple menu, About This Mac shows "Apple M…". Use `Dohoro-<version>-mac-arm64.dmg`.
+- Open the file and drag Dohoro to Applications. Open it once, then **System Settings, Privacy & Security, Open Anyway**.
+- Check the file: `shasum -a 256 Dohoro-<version>-mac-arm64.dmg`
+- Confirm it is native: Activity Monitor shows Kind "Apple" for Dohoro.
+
+### macOS, Intel
+- About This Mac shows an Intel processor. Use `Dohoro-<version>-mac-x64.dmg`, then the same steps as above.
+
+### Linux
+- `chmod +x Dohoro-<version>-linux-*.AppImage` and run it.
+- If it does not start, many distributions need FUSE 2 (`libfuse2`). Note the message you saw.
+- Check the file: `sha256sum Dohoro-<version>-linux-*.AppImage`
+
+Checksum files come with a published release only, as said in step 2.
 
 ## B. Real email (5 minutes)
 1. Settings, Email account: pick your provider, enter your address and an **app password** (not your normal password). Press **Save email account**.

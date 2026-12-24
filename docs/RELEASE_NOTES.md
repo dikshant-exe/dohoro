@@ -2,6 +2,11 @@
 
 - **New interface and website:** every screen redesigned; the review screen says what you approve, why, and what happens either way.
 - **Approvals and results are now accurate:** rejecting every draft ends a run as "Rejected"; runs with blocked or failed rows are no longer reported as completed; a cancelled run's drafts cannot be approved, delivered or sent, and it cannot be resumed; a draft is delivered once; editing a draft keeps its recipient and attachment.
+- **Cancel really stops a list:** unstarted and in-progress rows are closed, and closing the browser no longer marks the run failed.
+- **MCP client compatibility:** the official MCP SDK client can now list workflows; ping and notifications answer correctly.
+- **Restore and backup:** a failed restore puts your data back, and a backup that could not be restored is not offered.
+- **Large lists are much faster:** runs load only what they need.
+- **Loading problems are said plainly** instead of an endless "Loading…" or an empty list.
 - **Page repair works on screen:** the replacement-target buttons were never shown before. Hidden controls are not suggested.
 - **CSV:** a quote that is never closed is reported instead of silently swallowing the rows after it.
 - **Restore:** drafts already sent stay as history instead of returning as pending items that could not be decided.
@@ -17,7 +22,7 @@
 - **Checks:** a new CI workflow builds installers for Windows, both Mac types and Linux on every branch and pull request, starts each packaged app twice to prove saved data survives, and verifies checksums and the bill of materials. Signing and notarization are ready to switch on when certificates are added (see `docs/RELEASE_BLOCKERS.md`).
 - **Docs:** guides for workflows and CSV, email and AI, MCP, and development; product and security audits; release verification, checklist and blockers.
 - Repository renamed to `dohoro`; links and site metadata updated; `robots.txt` added.
-- Still unsigned and not tested against real mail or AI providers, real websites, or a real MCP client.
+- Still unsigned and not tested against real mail or AI providers, real websites, or an end-user MCP client such as a desktop assistant.
 
 ## New in 0.8.6
 

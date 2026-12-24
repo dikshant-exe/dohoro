@@ -16,7 +16,7 @@
 
 ## Architecture and technologies
 - **App:** Next.js 16 (app router) with a gate in `src/proxy.ts` (loopback Host only, same-origin writes, bearer token in desktop mode, rate limits, per-request script nonce).
-- **Data:** SQLite through libSQL and Drizzle (migrations 0000 to 0003). Secrets (mail password, AI key) sealed with AES-256-GCM; the key comes from the operating system's secure store in the desktop app.
+- **Data:** SQLite through libSQL and Drizzle (migrations 0000 to 0004). Secrets (mail password, AI key) sealed with AES-256-GCM; the key comes from the operating system's secure store in the desktop app.
 - **Automation:** Playwright 1.63 drives Chrome, Edge or bundled Chromium. Every automation browser connects through a local filtering proxy (`src/lib/netguard.ts`, `src/lib/netpolicy.ts`).
 - **Desktop:** Electron 45 packaged with electron-builder for Windows, macOS (Apple Silicon and Intel) and Linux. The server runs in a utility process. Electron fuses are set.
 - **Agents:** an MCP endpoint (`POST /api/mcp`) with per-agent keys, scopes, run isolation and an audit log.
@@ -38,7 +38,7 @@ Earlier records: `docs/V1_RELEASE_VERIFICATION.md`.
 See `docs/SECURITY_AUDIT.md` ("Still open, with reasons") and `docs/ULTIMATE_PRODUCT_AUDIT.md`. In short: system proxy settings and PAC files are not read; a site you allow is trusted (including what you type into it); pages can still reach public internet sites; the database and backups are not encrypted; sign-in data sits in a normal folder while the browser is open; the installers are unsigned.
 
 ## Remaining external verification (needs a human)
-Never done, and not claimed anywhere: real mail provider, real AI provider, real website, real MCP client, installed apps on real machines, branded Chrome and Edge, Windows and Apple signing, lawyer review of the legal pages, GitHub Pages and repository description, a company proxy if you use one. The mail, AI and MCP tests used local stand-ins only. Step-by-step: `docs/EXTERNAL_VERIFICATION.md`; list and secrets needed: `docs/RELEASE_BLOCKERS.md`.
+Never done, and not claimed anywhere: real mail provider, real AI provider, real website, an end-user MCP client, installed apps on real machines, branded Chrome and Edge, Windows and Apple signing, lawyer review of the legal pages, GitHub Pages and repository description, a company proxy if you use one. The mail and AI tests used local stand-ins only; MCP was tested with the official SDK client. Step-by-step: `docs/EXTERNAL_VERIFICATION.md`; list and secrets needed: `docs/RELEASE_BLOCKERS.md`.
 
 ## How to resume release preparation
 1. Check the state: `git fetch`, then confirm branch `release/dohoro-v1` is at the commit above, PR #8 is open and draft, and the latest pull request CI run is green (Actions tab).
