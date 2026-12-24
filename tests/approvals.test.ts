@@ -85,4 +85,27 @@ describe("decisions on drafts", { timeout: 400_000 }, () => {
     assert.equal((await api(`/api/runs/${run.id}/control`, { action: "resume" })).status, 409);
     assert.equal((await read(run.id)).run.status, "cancelled");
   });
+
+  it("cancelling marks waiting rows cancelled, and rerunning one does not revive the run", async () => {
+    const { run } = await batch();
+    await api(`/api/runs/${run.id}/control`, { action: "cancel" });
+    const state = await read(run.id);
+    assert.equal(count(state.items, "awaiting-review"), 0);
+    const row = state.items.find((i: any) => i.status === "cancelled");
+    assert.ok(row);
+    assert.equal((await api(`/api/runs/${run.id}/items/${row.id}`, { action: "retry" })).status, 409);
+    assert.equal((await api(`/api/runs/${run.id}/items`, { itemIds: [row.id] })).status, 409);
+    assert.equal((await read(run.id)).run.status, "cancelled");
+  });
+
+  it("a finished run cannot be paused or cancelled afterwards", async () => {
+    const { reviews, run } = await batch();
+    for (const r of reviews) await api(`/api/inbox/${r.id}`, { action: "reject" });
+    const before = (await read(run.id)).run.status;
+    for (const action of ["pause"]) assert.equal((await api(`/api/runs/${run.id}/control`, { action })).status, 409);
+    assert.equal((await read(run.id)).run.status, before);
+    const single = await api("/api/runs", { workflowId, mode: "batch", csv: "client,email\nX,bad\n" });
+    for (const action of ["pause", "cancel", "resume"]) assert.equal((await api(`/api/runs/${single.json.runId}/control`, { action })).status, 409, action);
+    assert.equal((await read(single.json.runId)).run.status, "preflight-blocked");
+  });
 });

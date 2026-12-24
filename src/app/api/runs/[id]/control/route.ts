@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { controlRun, isRunActive, startRun } from "@/lib/runtime/runner";
+import { controlRun, isRunActive, RunStateError, startRun } from "@/lib/runtime/runner";
 import { getRun, patchRun } from "@/lib/store";
 import { jsonError, messageOf, readJson } from "@/lib/api";
 
@@ -34,6 +34,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const after = await getRun(id);
     return NextResponse.json({ status: after?.status ?? run.status, active: isRunActive(id) });
   } catch (err) {
-    return jsonError(messageOf(err), 500);
+    return jsonError(messageOf(err), err instanceof RunStateError ? 409 : 500);
   }
 }

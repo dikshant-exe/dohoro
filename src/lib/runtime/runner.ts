@@ -50,18 +50,27 @@ export function isRunActive(runId: string) {
 
 /** After a cancel, nothing that was waiting for a yes can still happen. */
 async function withdrawApprovals(runId: string) {
+  for (const i of await listBatchItems(runId)) if (i.status === "awaiting-review") await patchBatchItem(i.id, { status: "cancelled" });
   for (const s of await allSteps(runId)) if (s.status === "awaiting-review") await patchStep(s.id, { status: "cancelled" });
   for (const r of await listReviews(runId)) {
     if (r.kind !== "structured-change" || r.status === "rejected") continue;
     await decideReview(r.id, "reject");
-    if (r.batchItemId) {
-      const item = (await listBatchItems(runId)).find((i) => i.id === r.batchItemId);
-      if (item?.status === "awaiting-review") await patchBatchItem(item.id, { status: "cancelled" });
-    }
   }
 }
 
+const FINISHED = ["completed", "cancelled", "failed", "rejected", "preflight-blocked"];
+
+/** A request that does not fit the run's state. Routes answer it with 409. */
+export class RunStateError extends Error {}
+
 export async function controlRun(runId: string, action: "pause" | "resume" | "cancel"): Promise<void> {
+  // A finished run stays finished: pausing or cancelling it must not rewrite what happened.
+  const current = (await getRun(runId))?.status;
+  if (action === "cancel" && current === "cancelled") return;
+  if (action === "cancel" && current && FINISHED.includes(current)) throw new RunStateError(`This run is already ${current}, so there is nothing to cancel.`);
+  if (action === "pause" && current && !["queued", "running", "paused", "interrupted"].includes(current)) {
+    throw new RunStateError(`A run that is ${current} cannot be paused.`);
+  }
   const ex = executors.get(runId);
   if (ex) {
     if (action === "pause") ex.flags.pause = true;

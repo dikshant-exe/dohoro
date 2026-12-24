@@ -293,7 +293,7 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
                     onClick={() => setSelectedItem(i.id)}
                   >
                     <td className="px-4 py-2.5 tabular-nums">
-                      {["failed", "interrupted", "awaiting-review", "cancelled"].includes(i.status) && (
+                      {run.status !== "cancelled" && ["failed", "interrupted", "awaiting-review", "cancelled"].includes(i.status) && (
                         <input
                           type="checkbox"
                           aria-label={`Select row ${i.rowIndex + 2} to rerun`}

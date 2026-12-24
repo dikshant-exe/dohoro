@@ -48,6 +48,43 @@ describe("backup and restore", () => {
     assert.deepEqual(got, [["practice", "pending", {}], ["sent", "approved", { sentAt: "2026-01-01" }]]);
   });
 
+  it("never makes a backup it could not restore", async () => {
+    const { saveUserFile, listUserFiles } = await import("../src/lib/files");
+    const { createBackup } = await import("../src/lib/backup");
+    const { dataDir } = await import("../src/lib/paths");
+    saveUserFile("Report.txt", new Uint8Array([1]));
+    saveUserFile("report.TXT", new Uint8Array([2]));
+    assert.equal(saveUserFile("con.txt", new Uint8Array([3])), "_con.txt");
+    assert.equal(saveUserFile("notes. ", new Uint8Array([4])), "notes");
+    assert.deepEqual(listUserFiles().map((f) => f.name).sort(), ["_con.txt", "notes", "report.TXT"]);
+    await createBackup();
+    // A file put there by hand with a name restore refuses: say so now, not on the day it is needed.
+    const odd = join(dataDir("files"), "what?.txt");
+    if (process.platform !== "win32") {
+      writeFileSync(odd, "x");
+      await assert.rejects(createBackup(), /could not be restored later/);
+      rmSync(odd);
+    }
+    for (const f of listUserFiles()) rmSync(join(dataDir("files"), f.name));
+  });
+
+  it("puts your files back if a restore fails part-way", async () => {
+    const { applyPendingRestore, pendingDir } = await import("../src/lib/restore");
+    const { dataDir } = await import("../src/lib/paths");
+    const { mkdirSync } = await import("node:fs");
+    const mine = join(dataDir("files"), "mine.txt");
+    writeFileSync(mine, "mine");
+    const before = readFileSync(join(dir, "doneonce.db"));
+    mkdirSync(pendingDir(), { recursive: true });
+    writeFileSync(join(pendingDir(), "doneonce.db"), "incomplete"); // no files folder: this fails midway
+    assert.equal(applyPendingRestore(), false);
+    assert.equal(readFileSync(mine, "utf8"), "mine");
+    assert.ok(readFileSync(join(dir, "doneonce.db")).equals(before), "the database was not swapped");
+    rmSync(pendingDir(), { recursive: true, force: true });
+    rmSync(mine);
+    for (const n of readdirSync(dir)) if (n.startsWith("before-restore-")) rmSync(join(dir, n), { recursive: true });
+  });
+
   it("never carries approvals, and refuses a database with triggers", async () => {
     const { db } = await import("../src/db");
     const { migrate } = await import("drizzle-orm/libsql/migrator");

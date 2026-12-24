@@ -61,7 +61,7 @@ function gate(req: NextRequest) {
     return NextResponse.next();
   }
   // An agent key may call the MCP endpoint and nothing else. The route itself checks the key.
-  if (pathname === "/api/mcp" && req.method === "POST" && !origin && req.headers.get("authorization")?.startsWith("Bearer dhk_")) {
+  if (pathname === "/api/mcp" && (req.method === "POST" || (req.method === "GET" && req.headers.get("accept")?.includes("text/event-stream"))) && !origin && req.headers.get("authorization")?.startsWith("Bearer dhk_")) {
     return NextResponse.next();
   }
   if (process.env.DONEONCE_STRICT && !authorised && !OPEN_PATHS.test(pathname)) {

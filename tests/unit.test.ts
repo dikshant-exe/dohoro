@@ -8,7 +8,7 @@ import { isSensitiveField, sanitizeEvent, locatorsFor } from "../src/lib/recorde
 import { hashContent } from "../src/lib/store";
 import { suggestMapping, applyMapping, duplicateKeyFor } from "../src/lib/preflight";
 import { ATTACHMENT_INDEX, SAMPLE_CSV } from "../src/lib/portal/data";
-import { compileRecording } from "../src/lib/compile";
+import { compileRecording, inferInput } from "../src/lib/compile";
 import { validateRunInput } from "../src/lib/validate";
 
 const inputs = [
@@ -354,5 +354,14 @@ describe("input that cannot be read is reported, not dropped", () => {
     assert.equal(validateSpec(spec).ok, true);
     spec.inputs[0].pattern = "(unclosed";
     assert.equal(validateSpec(spec).ok, false);
+  });
+});
+
+describe("dropdowns that sound like attachments", () => {
+  const select = (value: string) => inferInput({ type: "select", value, target: { label: "Document type" } } as never).type;
+
+  it("is an attachment only when the value is one of the sample portal's files", () => {
+    assert.equal(select("INV-1041"), "file-id");
+    assert.equal(select("Passport"), "string");
   });
 });

@@ -1,6 +1,7 @@
 import { recordedEventSchema, type RecordedEvent, locatorsFor } from "@/lib/recorder/events";
 import { validateSpec, type WorkflowSpec, type WorkflowStep, type WorkflowInput } from "@/lib/workflow/schema";
 import { z } from "zod";
+import { ATTACHMENT_INDEX } from "@/lib/portal/data";
 
 /**
  * Deterministic workflow compiler.
@@ -41,7 +42,9 @@ export function inferInput(e: RecordedEvent): InferredInput {
   if (e.type === "upload") {
     return { id: "file", label: label || "File", type: "string", example: value, help: "A file name from your Dohoro Files folder (see the Email page)." };
   }
-  if (e.type === "select" && /attach|invoice|file|document/i.test(hay)) {
+  // Only the sample portal has a list of attachment identifiers. On any other site such a
+  // dropdown ("Document type") is an ordinary choice, and checking it against that list would block every row.
+  if (e.type === "select" && /attach|invoice|file|document/i.test(hay) && ATTACHMENT_INDEX.some((a) => [a.id, a.file].some((x) => x.toLowerCase() === value.toLowerCase()))) {
     return {
       id: "attachment",
       label: label || "Attachment",

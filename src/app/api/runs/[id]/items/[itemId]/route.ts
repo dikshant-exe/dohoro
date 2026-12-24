@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { listBatchItems } from "@/lib/store";
+import { getRun, listBatchItems } from "@/lib/store";
 import { retryItem } from "@/lib/runtime/runner";
 import { jsonError, messageOf, readJson } from "@/lib/api";
 
@@ -17,6 +17,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string; it
   if ((body.action ?? "retry") !== "retry") return jsonError("Unsupported action");
 
   try {
+    if ((await getRun(id))?.status === "cancelled") return jsonError("A cancelled run stays cancelled. Start a new run for these rows.", 409);
     const items = await listBatchItems(id);
     const item = items.find((i) => i.id === itemId);
     if (!item) return jsonError("Item not found", 404);

@@ -58,6 +58,12 @@ export async function createBackup(): Promise<Buffer> {
     }
     const out = Buffer.concat([MAGIC, gzipSync(Buffer.concat(parts))]);
     if (out.length > MAX_BYTES) throw new Error("Your data is too large to back up in one file.");
+    // Never hand out a backup that restore would refuse.
+    try {
+      parse(out);
+    } catch (err) {
+      throw new Error(`This backup could not be restored later, so it was not made. Check your uploaded files (names that differ only by capital letters, unusual characters, or very large amounts). ${(err as Error).message}`);
+    }
     return out;
   } finally {
     rmSync(tmp, { force: true });
