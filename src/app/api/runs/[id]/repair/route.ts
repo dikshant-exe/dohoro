@@ -23,6 +23,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   }
   if (!body.stepId) return jsonError("stepId is required");
   if (run.status === "cancelled") return jsonError("This run was cancelled.", 409);
+  if (["completed", "rejected", "preflight-blocked"].includes(run.status)) return jsonError(`A ${run.status} run has nothing to repair.`, 409);
 
   try {
     const spec = await getSpec(run.workflowId, run.workflowVersion);

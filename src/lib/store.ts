@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   batchItems,
@@ -254,6 +254,52 @@ export async function createBatchItems(
 export async function listBatchItems(runId: string) {
   return db.select().from(batchItems).where(eq(batchItems.runId, runId)).orderBy(batchItems.rowIndex);
 }
+
+/** The next row to run, without loading the whole list each time. */
+export async function nextBatchItem(runId: string, triedInterrupted: Set<string>) {
+  const [pending] = await db.select().from(batchItems).where(and(eq(batchItems.runId, runId), eq(batchItems.status, "pending"))).orderBy(batchItems.rowIndex).limit(1);
+  const interrupted = (await db.select().from(batchItems).where(and(eq(batchItems.runId, runId), eq(batchItems.status, "interrupted"))).orderBy(batchItems.rowIndex)).find(
+    (i) => !triedInterrupted.has(i.id),
+  );
+  if (pending && interrupted) return interrupted.rowIndex < pending.rowIndex ? interrupted : pending;
+  return pending ?? interrupted;
+}
+
+/** One row's steps. Loading a large run's whole history for each row gets slower with every row. */
+export const itemSteps = (itemId: string) => db.select().from(runSteps).where(eq(runSteps.batchItemId, itemId)).orderBy(runSteps.index);
+
+/** For a large run: the run's own steps, any that failed, and the selected row's. */
+export const stepsToShow = (runId: string, itemId: string) =>
+  db
+    .select()
+    .from(runSteps)
+    .where(and(eq(runSteps.runId, runId), or(isNull(runSteps.batchItemId), eq(runSteps.batchItemId, itemId), eq(runSteps.status, "failed"))))
+    .orderBy(runSteps.index);
+
+export const runSummaries = () => db.select({ id: runs.id, status: runs.status, workflowId: runs.workflowId }).from(runs);
+
+/** Drafts and approvals still waiting for you, ignoring cancelled runs. */
+export async function pendingReviewCount() {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(reviewItems)
+    .leftJoin(runs, eq(runs.id, reviewItems.runId))
+    .where(and(inArray(reviewItems.status, ["pending", "invalidated"]), sql`coalesce(${runs.status}, '') <> 'cancelled'`));
+  return Number(row?.n ?? 0);
+}
+
+export async function getStep(id: string) {
+  const [row] = await db.select().from(runSteps).where(eq(runSteps.id, id)).limit(1);
+  return row;
+}
+
+/** The drafts and approvals of one row, or of a single run's own steps (null). */
+export const reviewsFor = (runId: string, batchItemId: string | null) =>
+  db
+    .select()
+    .from(reviewItems)
+    .where(batchItemId ? eq(reviewItems.batchItemId, batchItemId) : and(eq(reviewItems.runId, runId), isNull(reviewItems.batchItemId)))
+    .orderBy(reviewItems.createdAt);
 
 export async function patchBatchItem(id: string, patch: Partial<typeof batchItems.$inferInsert>) {
   const [row] = await db.update(batchItems).set(patch).where(eq(batchItems.id, id)).returning();

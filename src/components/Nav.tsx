@@ -48,7 +48,7 @@ export default function Nav() {
   useEffect(() => {
     let alive = true;
     const load = () =>
-      fetch("/api/inbox")
+      fetch("/api/inbox?count=1")
         .then((r) => {
           if (!r.ok) throw new Error();
           return r.json();

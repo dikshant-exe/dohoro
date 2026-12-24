@@ -35,6 +35,25 @@ describe("decisions on drafts", { timeout: 400_000 }, () => {
     await api(`/api/workflows/${workflowId}/actions`, { action: "confirm-review" });
   });
 
+  it("cancelling a running batch leaves no row or step waiting to happen", async () => {
+    const pre = await api("/api/preflight", { workflowId, csv: SAMPLE_CSV });
+    const made = await api("/api/runs", { workflowId, mode: "batch", csv: SAMPLE_CSV, mapping: pre.json.mapping, start: true });
+    const id = made.json.runId;
+    let state = await read(id);
+    for (let i = 0; i < 100 && !count(state.items, "running"); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      state = await read(id);
+    }
+    assert.equal(count(state.items, "running"), 1, "cancel while a row is in hand");
+    assert.equal((await api(`/api/runs/${id}/control`, { action: "cancel" })).status, 200);
+    // Longer than the three seconds after which the browser is closed under the step.
+    await new Promise((r) => setTimeout(r, 6000));
+    state = await read(id);
+    assert.equal(state.run.status, "cancelled");
+    assert.equal(count(state.items, "pending") + count(state.items, "running") + count(state.items, "interrupted"), 0);
+    assert.deepEqual(state.steps.filter((s: any) => ["pending", "running", "awaiting-review"].includes(s.status)), []);
+  });
+
   it("an edit changes only the words: the attachment and recipient stay", async () => {
     const { reviews, run } = await batch();
     const draft = reviews[0];

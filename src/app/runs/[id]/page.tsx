@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useCallback, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Panel, PanelHead, StatusChip, Btn, Notice, PageHeader, statusLabel } from "@/components/ui";
 
@@ -50,6 +50,7 @@ interface RunState {
   steps: StepRow[];
   items: Item[];
   reviews: Review[];
+  reviewCount?: number;
   spec: { steps: { id: string; label: string }[] } | null;
   execution: { active: boolean; interrupted: boolean; mode: string };
 }
@@ -71,25 +72,35 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
   const [error, setError] = useState("");
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const busy = useRef(true);
+  const large = useRef(false);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/runs/${id}`);
+      const res = await fetch(`/api/runs/${id}${selectedItem ? `?item=${selectedItem}` : ""}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed to load run");
       setState(data);
+      busy.current = ["queued", "running"].includes(data.run.status);
+      large.current = data.items.length > 200;
     } catch (err) {
       setError(err instanceof TypeError ? "Can’t reach Dohoro." : err instanceof Error ? err.message : String(err));
     }
-  }, [id]);
+  }, [id, selectedItem]);
 
   useEffect(() => {
-    const first = setTimeout(load, 0);
-    const t = setInterval(load, 1200);
+    let timer: ReturnType<typeof setTimeout>;
+    let alive = true;
+    // One request at a time; often while a small run is moving, rarely otherwise.
+    const tick = async () => {
+      await load();
+      if (alive) timer = setTimeout(tick, busy.current && !large.current ? 1200 : 5000);
+    };
+    timer = setTimeout(tick, 0);
     const c = setInterval(() => setNow(Date.now()), 1000);
     return () => {
-      clearTimeout(first);
-      clearInterval(t);
+      alive = false;
+      clearTimeout(timer);
       clearInterval(c);
     };
   }, [load]);
@@ -390,6 +401,11 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
           <Panel>
             <PanelHead title="Outputs as produced" note="Stored with the run, not rendered from a template" />
             <div className="space-y-3 p-5">
+              {(state.reviewCount ?? 0) > reviews.length && (
+                <p className="text-sm text-[var(--ink-soft)]">
+                  Showing {reviews.length} of {state.reviewCount}. All of them are in the <Link href="/inbox" className="underline">review inbox</Link>.
+                </p>
+              )}
               {reviews.length === 0 && <p className="text-sm text-[var(--ink-soft)]">No outputs yet.</p>}
               {reviews.map((r) => (
                 <div key={r.id} className="rounded-md border border-[var(--line)] bg-white p-3">
