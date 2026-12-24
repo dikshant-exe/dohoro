@@ -216,7 +216,7 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
         </div>
       )}
 
-      {repairStep && run.status !== "cancelled" && (
+      {repairStep && ["paused", "failed", "needs-attention", "awaiting-review"].includes(run.status) && (
         <div className="rounded-md border border-amber-400 bg-amber-50 p-4">
           <p className="text-sm font-medium text-amber-950">Page changed — a target could not be found</p>
           <p className="mt-1 text-sm text-amber-950">{repairStep.error?.message}</p>
