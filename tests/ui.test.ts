@@ -192,6 +192,22 @@ describe("screens", () => {
     await expect(page.getByRole("button", { name: "Deliver (simulation)" })).toBeEnabled();
   });
 
+  it("a paused run offers a replacement target and continues when you pick it", async () => {
+    const pkg = JSON.parse(readFileSync("examples/invoice-email.dohoro.json", "utf8").replaceAll(/http:\/\/(127\.0\.0\.1|localhost):\d+/g, BASE));
+    const made = await (await fetch(`${BASE}/api/workflows`, { method: "POST", headers: auth, body: JSON.stringify(pkg) })).json();
+    const id = made.workflowIds[0];
+    await fetch(`${BASE}/api/workflows/${id}/actions`, { method: "POST", headers: auth, body: JSON.stringify({ action: "confirm-review" }) });
+    const input = { recipient: "finance@everlinemedia.example", subject: "Repair on screen", message: "Hello", attachment: "INV-1045" };
+    const { runId } = await (await fetch(`${BASE}/api/runs`, { method: "POST", headers: auth, body: JSON.stringify({ workflowId: id, mode: "single", simulate: "changed", start: true, input }) })).json();
+    await page.goto(`${BASE}/runs/${runId}`);
+    const choose = page.getByRole("button", { name: /as the target/ }).first();
+    await choose.waitFor({ timeout: 60_000 });
+    await expect(page.getByText("Could not find").first()).toBeVisible();
+    assert.equal(await page.getByText("This run hit a problem").count(), 0, "the problem is explained once");
+    await choose.click();
+    await page.getByText("nothing is delivered yet").waitFor({ timeout: 60_000 });
+  });
+
   it("the editor can add a drag step, which asks for approval by default", async () => {
     await page.goto(`${BASE}/workflows/${workflowId}`);
     await page.getByLabel("Action type").selectOption("drag");

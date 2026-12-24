@@ -204,14 +204,14 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
         </div>
       )}
 
-      {repairStep && (
+      {repairStep && run.status !== "cancelled" && (
         <div className="rounded-md border border-amber-400 bg-amber-50 p-4">
           <p className="text-sm font-medium text-amber-950">Page changed — a target could not be found</p>
           <p className="mt-1 text-sm text-amber-950">{repairStep.error?.message}</p>
           {repairStep.error?.hint && <p className="mt-1 text-xs text-amber-900">{repairStep.error.hint}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             {(
-              (repairStep.error?.evidence as { repair?: { candidates: { label: string; locator: unknown }[] } } | undefined)?.repair?.candidates ??
+              (repairStep.error as { repair?: { candidates: { label: string; locator: unknown }[] } } | null)?.repair?.candidates ??
               []
             ).map((c, i) => (
               <button
@@ -241,7 +241,7 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
         </div>
       )}
 
-      {run.error && run.status !== "running" && (
+      {run.error && run.status !== "running" && !(repairStep && run.error.code === "locator-not-found") && (
         <div className={`rounded-lg border px-4 py-3 text-sm ${run.status === "completed" ? "border-amber-300 bg-amber-50 text-amber-950" : "border-red-300 bg-red-50 text-red-900"}`}>
           <p className="font-semibold">{ERROR_TITLE[run.error.code] ?? "This run hit a problem"}</p>
           <p className="mt-1">{run.error.message}</p>
