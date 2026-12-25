@@ -31,7 +31,7 @@ Linux sandbox, production build, not a user's computer.
 
 ## Test results
 
-`npm run test:all`: 292 of 292 passed, 0 failed, 0 skipped, 0 cancelled. Lint: 0 errors, 1 older warning.
+`npm run test:all`: 293 of 293 passed, 0 failed, 0 skipped, 0 cancelled. Lint: 0 errors, 1 older warning.
 `npm audit`: 0 vulnerabilities, including build and development tools.
 Upgrade check, 2026-12-25, done by hand once: a workflow, a 6-row run and 3 drafts made by 0.8.6 opened in
 0.9.0 with the same counts, and one of those drafts was approved and delivered to the sample mailbox.

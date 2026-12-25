@@ -54,6 +54,22 @@ describe("decisions on drafts", { timeout: 400_000 }, () => {
     assert.deepEqual(state.steps.filter((s: any) => ["pending", "running", "awaiting-review"].includes(s.status)), []);
   });
 
+  it("a resume pressed while the run is still stopping is not lost", async () => {
+    const input = { recipient: "hello@blueridge.example", subject: "Quick resume", message: "m", attachment: "INV-1042" };
+    for (const gap of [0, 100, 400]) {
+      const id = (await api("/api/runs", { workflowId, mode: "single", input, start: true })).json.runId;
+      assert.equal((await api(`/api/runs/${id}/control`, { action: "pause" })).status, 200);
+      await new Promise((r) => setTimeout(r, gap));
+      assert.equal((await api(`/api/runs/${id}/control`, { action: "resume" })).status, 200);
+      let status = "";
+      for (let i = 0; i < 80 && status !== "awaiting-review"; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        status = (await read(id)).run.status;
+      }
+      assert.equal(status, "awaiting-review", `resume ${gap} ms after pause`);
+    }
+  });
+
   it("an edit changes only the words: the attachment and recipient stay", async () => {
     const { reviews, run } = await batch();
     const draft = reviews[0];

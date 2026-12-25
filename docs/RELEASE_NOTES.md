@@ -5,6 +5,7 @@
 - **Sign-in when run from source:** every request now needs a key. Before, other accounts on the same computer could read and change your data. The desktop app is unaffected.
 - **Repair is stricter:** only a failed step of a stopped run can be skipped or replaced, and skipping continues that row.
 - **App icon:** installers show Dohoro's icon.
+- **Resume is no longer lost:** pressing Resume while a paused run was still stopping did nothing.
 - **Cancel really stops a list:** unstarted and in-progress rows are closed, and closing the browser no longer marks the run failed.
 - **MCP client compatibility:** the official MCP SDK client can now list workflows; ping and notifications answer correctly.
 - **Restore and backup:** a failed restore puts your data back, and a backup that could not be restored is not offered.

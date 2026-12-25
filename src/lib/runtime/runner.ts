@@ -94,7 +94,10 @@ export async function controlRun(runId: string, action: "pause" | "resume" | "ca
   }
   const ex = executors.get(runId);
   if (ex) {
-    if (action === "pause") ex.flags.pause = true;
+    if (action === "pause") {
+      ex.flags.pause = true;
+      resumed.delete(runId);
+    }
     if (action === "cancel") {
       ex.flags.cancel = true;
       ex.abortSoon();
@@ -103,7 +106,11 @@ export async function controlRun(runId: string, action: "pause" | "resume" | "ca
       for (const i of await listBatchItems(runId)) if (i.status === "pending") await patchBatchItem(i.id, { status: "cancelled" });
       await withdrawApprovals(runId);
     }
-    if (action === "resume") ex.flags.pause = false;
+    if (action === "resume") {
+      ex.flags.pause = false;
+      // If it is already too far into stopping to notice, startRun starts it again.
+      resumed.add(runId);
+    }
     return;
   }
   const run = await getRun(runId);
@@ -143,14 +150,18 @@ export async function reconcileInterruptedRuns(): Promise<string[]> {
   return fixed;
 }
 
+/** Runs whose pause was called off while the executor was still there. */
+const resumed = new Set<string>();
+
 export async function startRun(runId: string): Promise<void> {
   if (executors.has(runId)) {
     // Still winding down from the last pause: run once more after it, don't drop the request.
     runAgain.add(runId);
     return;
   }
-  do {
+  for (;;) {
     runAgain.delete(runId);
+    resumed.delete(runId);
     const ex = new RunExecutor(runId);
     executors.set(runId, ex);
     try {
@@ -158,7 +169,13 @@ export async function startRun(runId: string): Promise<void> {
     } finally {
       executors.delete(runId);
     }
-  } while (runAgain.delete(runId) && (await getRun(runId))?.status !== "cancelled");
+    const again = runAgain.delete(runId);
+    const wanted = resumed.delete(runId);
+    if (!again && !wanted) return;
+    const status = (await getRun(runId))?.status;
+    // A resume only matters if the run did end up paused.
+    if (status === "cancelled" || (!again && status !== "paused")) return;
+  }
 }
 
 function sleep(ms: number) {
