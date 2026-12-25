@@ -6,7 +6,7 @@
 
 **Folders:** `src/app` pages and API routes, `src/lib` logic (workflow schema, compiler, runtime interpreter, runner, store, vault, backup, MCP), `src/db` schema and migrations in `drizzle/`, `electron` desktop shell, `extension` optional Chrome recorder, `tests`, `docs`.
 
-**Environment variables (all optional):** `DONEONCE_DATA` data folder, `DONEONCE_DB` database file, `DONEONCE_PORT`, `DONEONCE_TOKEN` (access token for the local API), `DONEONCE_STRICT` (desktop-style access rules), `DONEONCE_BROWSER` (`chrome`, `msedge` or `chromium`), `DONEONCE_HEADLESS`, `DONEONCE_KEY` (vault key; the desktop app supplies one from the OS secure store), `DONEONCE_MAX_DOWNLOAD_MB`. The `DONEONCE_` prefix is kept from the old name so existing setups keep working.
+**Environment variables (all optional):** `DONEONCE_DATA` data folder, `DONEONCE_DB` database file, `DONEONCE_PORT`, `DONEONCE_TOKEN` (access token; without it one is made in `access-token` in the data folder), `DONEONCE_TEST_BROWSER` and `DONEONCE_TEST_FILES` (tests only), `DONEONCE_STRICT` (desktop-style access rules), `DONEONCE_BROWSER` (`chrome`, `msedge` or `chromium`), `DONEONCE_HEADLESS`, `DONEONCE_KEY` (vault key; the desktop app supplies one from the OS secure store), `DONEONCE_MAX_DOWNLOAD_MB`. The `DONEONCE_` prefix is kept from the old name so existing setups keep working.
 
 **Tests**
 

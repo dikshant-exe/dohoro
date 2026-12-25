@@ -6,7 +6,7 @@ Scope: the Dohoro source on branch `release/dohoro-v1` (from v0.8.6). Methods: r
 
 | Area | Control | Test |
 |---|---|---|
-| Local service | Binds to 127.0.0.1. Requests must carry a loopback Host header. Writes must be same-origin. Desktop mode requires a bearer token (compared in constant time). | `strict`, `hostile` |
+| Local service | Binds to 127.0.0.1. Requests must carry a loopback Host header. Writes must be same-origin. Every request but the health check needs the token or a signed-in session, in every mode (compared in constant time). | `strict`, `hostile` |
 | Agent access | `dhk_` keys, shown once, SHA-256 fingerprint stored, valid only for `POST /api/mcp`, per-agent scopes (read, prepare, cancel) plus global switches, per-agent run isolation, audit log without argument values, 120 requests a minute per key | `mcp`, `strict` |
 | Approval | Checked on the server, bound to a hash of the exact content and recipient, invalidated by any edit, refused after cancel, imported steps that act always ask | `safety`, `email`, `hostile` |
 | Secrets | Mail password and AI key sealed with AES-256-GCM (standard library crypto, no custom algorithm). In the desktop app the key comes from the operating system's secure store (Electron safeStorage). An unreadable secret is kept, never overwritten. | `strict` |
@@ -76,10 +76,24 @@ Found by that testing: browser-side request hooks do not see redirect hops (a pa
 - A page can still reach public internet addresses (analytics, ads, any public site); only private and local destinations are blocked.
 - The first review's open items above still apply.
 
+## Fixed after the review: other accounts on the same computer
+
+Run from source (not the desktop app), the server took a write with no token if the request carried a
+matching `Origin` header, which any program can forge, and served every read, including a backup download.
+Another account on the computer could read and change the data and send email. Confirmed on a running
+server, then fixed: see the first row of the table and the tests in `tests/strict.test.ts`. The automation
+browser also held the full token in the desktop app; it now holds a key that opens only the sample portal.
+
+Remaining limits: browsers share cookies between ports on 127.0.0.1, so a hostile program that gets you to
+open its own local page could receive the session cookie; another program could take the port before Dohoro
+starts when run from source; and anything running as you can read the key file.
+
 ## Dependencies
 
-- `npm audit --omit=dev` (what ships in the app): 0 known vulnerabilities at the time of this pass.
-- `npm audit` including development tools: 2 moderate advisories, both in build tooling that does not ship: `esbuild` inside `drizzle-kit` (affects its development server, which is not used) and `glob` inside `electron-builder`. The suggested fixes are major version changes to the build tools and were not applied in this pass.
+- `npm audit` (everything) and `npm audit --omit=dev` (what ships): 0 known vulnerabilities on 2026-12-25.
+- The 16 earlier findings were all in development and build tools. `mailparser` was updated; `tar`,
+  `minimatch`, `semver` and one copy of `esbuild` are held at fixed versions with `overrides` in
+  `package.json`. Remove an override once the tool that needs it asks for a fixed version itself.
 - Licenses of shipped dependencies: MIT, Apache-2.0, ISC, BSD, 0BSD, MIT-0, plus `caniuse-lite` (CC-BY-4.0, build data) and the optional `sharp` image libraries (LGPL-3.0-or-later), which `next.config.ts` excludes from the built app (images are not optimized). The contents of the finished installers were not unpacked to confirm the exclusion.
 - A software bill of materials and checksums are published with each release.
 

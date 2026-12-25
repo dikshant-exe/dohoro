@@ -10,6 +10,9 @@ Everything the code can prove by itself has been tested, in `npm run test:all` a
 - The installers from CI are **unsigned**. Windows and macOS will warn you. That is expected until check G is done.
 
 ## What is already automated, so you do not need to check it
+- In CI, the recording, list-run, approval and repair journeys in **real Google Chrome** (Linux, Windows, Intel Mac) and **real Microsoft Edge** (Windows). This replaces most of check F.
+- In CI, each packaged app refuses a request that is not signed in.
+- Upgrading 0.8.6 data to 0.9.0: done once by hand, run from source (see `ACCEPTANCE.md`). Not in CI, and not with installed apps.
 - Tests, type check, lint, security audit of the shipped dependencies, and the full browser test suite, on every push.
 - Building the installer on all four platforms, starting the packaged app twice and checking saved data survives, reading the Electron security settings back from the built app, and checking checksums and the software bill of materials.
 - Mail sending against a **local test mail server only**, AI against a **stand-in server only**, and the agent interface (MCP) against **the official MCP SDK client and scripted calls**. These prove the code paths, not that your real provider works. That is what checks B, C and E are for.
@@ -66,8 +69,8 @@ Checksum files come with a published release only, as said in step 2.
 ## E. An AI agent client (10 minutes)
 Follow `GUIDE_MCP.md`: Settings, Connected agents (MCP), **Create key**, copy it into your agent tool, ask it to list workflows and **prepare** (not run) a task. Confirm the task waits in **To review** for your approval.
 
-## F. Chrome and Edge (5 minutes)
-Run one workflow on a computer with Google Chrome and one with only Microsoft Edge installed.
+## F. Chrome and Edge (5 minutes, optional)
+CI covers the sample portal in real Chrome and Edge, with no visible window. If you want to see it on screen, run one workflow on a computer with Chrome and one with only Edge.
 
 ## G. Signing (needs money and accounts: your decision)
 Buy a Windows code-signing certificate and join the Apple Developer Program, then add the repository secrets listed in `RELEASE_BLOCKERS.md` (items 7 and 8). Never send those to anyone. After that, CI signs the installers by itself. Until then, keep telling users to expect the warning.

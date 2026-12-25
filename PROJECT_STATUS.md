@@ -15,7 +15,7 @@
 "Do a browser task once while Dohoro watches. Then repeat it for a whole list. It runs on your own computer." You teach a task in a browser, Dohoro turns it into a workflow, and you run it on a CSV list. Anything that changes data or sends email waits for your approval, and an approval is tied to the exact content you reviewed. A built-in sample portal and sample mailbox let it be tried with no accounts.
 
 ## Architecture and technologies
-- **App:** Next.js 16 (app router) with a gate in `src/proxy.ts` (loopback Host only, same-origin writes, bearer token in desktop mode, rate limits, per-request script nonce).
+- **App:** Next.js 16 (app router) with a gate in `src/proxy.ts` (loopback Host only, same-origin writes, access token or signed-in session on every request, rate limits, per-request script nonce).
 - **Data:** SQLite through libSQL and Drizzle (migrations 0000 to 0004). Secrets (mail password, AI key) sealed with AES-256-GCM; the key comes from the operating system's secure store in the desktop app.
 - **Automation:** Playwright 1.63 drives Chrome, Edge or bundled Chromium. Every automation browser connects through a local filtering proxy (`src/lib/netguard.ts`, `src/lib/netpolicy.ts`).
 - **Desktop:** Electron 45 packaged with electron-builder for Windows, macOS (Apple Silicon and Intel) and Linux. The server runs in a utility process. Electron fuses are set.

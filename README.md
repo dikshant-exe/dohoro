@@ -86,6 +86,11 @@ npm run desktop     # the desktop app
 npm run build && npm start     # http://127.0.0.1:3000
 ```
 
+In the browser, Dohoro asks for an access key, so other accounts on your computer cannot use it.
+The terminal prints a sign-in link when it starts. You can also paste the key from the file
+`data/access-token` (or `access-token` in your `DONEONCE_DATA` folder). The browser stays signed in
+for 90 days. The desktop app signs itself in.
+
 ## Tests
 
 ```bash
@@ -101,7 +106,7 @@ Raise `version` in `package.json` to publish a new release instead of replacing 
 
 `POST /api/mcp` with `Authorization: Bearer <token>`.
 In the desktop app the address is `http://127.0.0.1:47821`, and **Help → Copy access token** gives the token.
-From code, set `DONEONCE_TOKEN` yourself.
+From code, use the key in `data/access-token`, or set `DONEONCE_TOKEN` yourself.
 Tools: `list_workflows`, `describe_workflow`, `prepare_run`, `get_run_status`, `get_run_outputs`, `cancel_run`.
 Preparing a run never starts it.
 

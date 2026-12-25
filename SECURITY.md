@@ -8,4 +8,4 @@ Helpful to include: what you did, what you expected, what happened, and your Doh
 
 Supported: the latest release only.
 
-What Dohoro already does: nothing leaves your computer unless you set up email or AI; every click that changes something waits for your approval; shared workflows are treated as untrusted; the desktop app needs its own private token. Run from source with `npm start`, reading needs no token, so use the desktop app on a shared computer. See `docs/ARCHITECTURE.md`.
+What Dohoro already does: nothing leaves your computer unless you set up email or AI; every click that changes something waits for your approval; shared workflows are treated as untrusted; the desktop app needs its own private token. Every request needs that token or a signed-in browser, whether or not you use the desktop app. See `docs/ARCHITECTURE.md`.

@@ -11,8 +11,8 @@
 | Email | Partly | Local test server only. No real provider |
 | AI help | Partly | Stand-in service only. No real provider |
 | MCP | Partly | Tests use the official MCP SDK client and scripted requests. Not tried with a desktop assistant or other end-user client |
-| Backup and restore | Partly | Automated tests. Not tried on an installed app or across versions |
-| Desktop packages | Partly | CI builds and starts them. Nobody has installed one by hand; unsigned |
+| Backup and restore | Partly | Automated tests. Data from 0.8.6 opened in 0.9.0 (run from source). Restore not tried on an installed app |
+| Desktop packages | Partly | CI builds and starts them and checks they refuse unsigned requests. Nobody has installed one by hand; unsigned |
 | Redesigned screens, empty and load-failure states | Verified | Screen tests; screenshots at phone, tablet, desktop and wide sizes looked at by eye |
 | Accessibility | Partly | Automated checks. No screen-reader session |
 | Website | Verified locally | Served under `/dohoro/`: no overflow, broken images or missing files. Not deployed |
@@ -31,9 +31,10 @@ Linux sandbox, production build, not a user's computer.
 
 ## Test results
 
-`npm run test:all`: 279 of 279 passed, 0 failed, 0 skipped, 0 cancelled. Lint: 0 errors, 1 older warning.
-`npm audit --omit=dev`: 0 vulnerabilities. The full audit, including build and development tools, lists
-16 findings (11 moderate, 5 high) whose offered fixes are major version changes; none were applied.
+`npm run test:all`: 292 of 292 passed, 0 failed, 0 skipped, 0 cancelled. Lint: 0 errors, 1 older warning.
+`npm audit`: 0 vulnerabilities, including build and development tools.
+Upgrade check, 2026-12-25, done by hand once: a workflow, a 6-row run and 3 drafts made by 0.8.6 opened in
+0.9.0 with the same counts, and one of those drafts was approved and delivered to the sample mailbox.
 
 For CI results, see the checks on pull request #8.
 
@@ -41,8 +42,6 @@ For CI results, see the checks on pull request #8.
 
 - Dohoro is for one person on one computer. It has no user accounts, so there is no separation between users
   beyond the separate rights of each agent key.
-- Run from source without the desktop app (`npm start`), reading pages and data needs no token, so other
-  accounts on the same computer can read it. The desktop app requires its token for everything.
 - Very large runs show only failed and selected rows' steps in the timeline.
 
 ## Still open

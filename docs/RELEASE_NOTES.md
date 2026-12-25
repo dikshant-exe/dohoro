@@ -2,6 +2,9 @@
 
 - **New interface and website:** every screen redesigned; the review screen says what you approve, why, and what happens either way.
 - **Approvals and results are now accurate:** rejecting every draft ends a run as "Rejected"; runs with blocked or failed rows are no longer reported as completed; a cancelled run's drafts cannot be approved, delivered or sent, and it cannot be resumed; a draft is delivered once; editing a draft keeps its recipient and attachment.
+- **Sign-in when run from source:** every request now needs a key. Before, other accounts on the same computer could read and change your data. The desktop app is unaffected.
+- **Repair is stricter:** only a failed step of a stopped run can be skipped or replaced, and skipping continues that row.
+- **App icon:** installers show Dohoro's icon.
 - **Cancel really stops a list:** unstarted and in-progress rows are closed, and closing the browser no longer marks the run failed.
 - **MCP client compatibility:** the official MCP SDK client can now list workflows; ping and notifications answer correctly.
 - **Restore and backup:** a failed restore puts your data back, and a backup that could not be restored is not offered.
