@@ -91,6 +91,7 @@ describe("flagship local demonstration", { timeout: 300_000 }, () => {
     });
     assert.equal(rec.status, 200, JSON.stringify(rec.json));
     const page = await browser.newPage();
+    await page.goto(`${BASE}/?key=${process.env.DONEONCE_TOKEN ?? "test-token"}`); // sign in, as a person would
     await recordInvoiceEmail(page, rec.json.id);
     await page.close();
 

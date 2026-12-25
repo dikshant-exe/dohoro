@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { accessToken, runnerValue, sessionCookie, sessionValue } from "@/lib/access";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -19,13 +20,32 @@ const LIMITS: { path: RegExp; max: number }[] = [
 ];
 const hits = new Map<string, number[]>();
 
-function tooMany(pathname: string, now = Date.now()) {
-  const rule = LIMITS.find((l) => l.path.test(pathname));
-  if (!rule) return false;
-  const recent = (hits.get(pathname) ?? []).filter((t) => now - t < 60_000);
+function over(key: string, max: number, now = Date.now()) {
+  const recent = (hits.get(key) ?? []).filter((t) => now - t < 60_000);
   recent.push(now);
-  hits.set(pathname, recent);
-  return recent.length > rule.max;
+  hits.set(key, recent);
+  return recent.length > max;
+}
+
+function tooMany(pathname: string) {
+  const rule = LIMITS.find((l) => l.path.test(pathname));
+  return rule ? over(pathname, rule.max) : false;
+}
+
+// Compare fixed-length digests, so any header text (including odd characters) is safe to compare.
+const digest = (v: string) => createHash("sha256").update(v).digest();
+const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
+
+/** Shown to a browser that has not signed in. No script, so nothing here needs a nonce. */
+function signInPage() {
+  return new NextResponse(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in to Dohoro</title>
+<body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:12vh auto;padding:0 1.25rem">
+<h1>Sign in to Dohoro</h1>
+<p>Open the link shown in the window where you started Dohoro, or paste your access key. It is in the file <code>access-token</code> inside your Dohoro data folder.</p>
+<form method="get"><label>Access key<br><input name="key" type="password" autocomplete="off" required style="width:100%;padding:.5rem;font:inherit"></label><p><button style="padding:.5rem 1rem;font:inherit">Sign in</button></p></form>`,
+    { status: 401, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } },
+  );
 }
 
 const refuse = (status: number, error: string) => NextResponse.json({ error }, { status });
@@ -34,44 +54,60 @@ const refuse = (status: number, error: string) => NextResponse.json({ error }, {
  * One gate for every request:
  *  - the Host must be loopback (stops LAN access and DNS rebinding);
  *  - a browser write must come from this app's own origin;
- *  - a non-browser write (curl, MCP clients, scripts) needs DONEONCE_TOKEN.
+ *  - everything but the health check needs the access token or a signed-in session.
+ *    An Origin header proves nothing by itself: any program can send one.
  */
 function gate(req: NextRequest) {
   const host = req.headers.get("host") ?? "";
   if (!LOOPBACK.has(host.replace(/:\d+$/, ""))) return refuse(403, "Dohoro only answers on localhost.");
 
   const { pathname } = req.nextUrl;
+  const fromRunner = req.headers.has("x-doneonce-runner");
   // The automation browser may use the sample portal and nothing else of ours.
-  if (req.headers.has("x-doneonce-runner") && !RUNNER_PATHS.test(pathname)) {
+  if (fromRunner && !RUNNER_PATHS.test(pathname)) {
     return refuse(403, "A workflow cannot control Dohoro itself.");
   }
-  // The desktop app: nothing is readable or writable without its own token, so
-  // other accounts and programs on this computer cannot use your data.
-  const token = process.env.DONEONCE_TOKEN;
-  const sent = req.headers.get("authorization") ?? "";
-  const wanted = `Bearer ${token ?? ""}`;
-  // Compare fixed-length digests, so any header text (including odd characters) is safe to compare.
-  const digest = (v: string) => createHash("sha256").update(v).digest();
-  const authorised = Boolean(token) && timingSafeEqual(digest(sent), digest(wanted));
   const origin = req.headers.get("origin");
-  if (req.method === "POST" && tooMany(pathname)) {
-    return NextResponse.json({ error: "Too many requests. Wait a minute and try again." }, { status: 429, headers: { "Retry-After": "60" } });
-  }
+  // Counted only for requests that get somewhere, so a stranger cannot use up your limit.
+  const pass = () =>
+    req.method === "POST" && tooMany(pathname)
+      ? NextResponse.json({ error: "Too many requests. Wait a minute and try again." }, { status: 429, headers: { "Retry-After": "60" } })
+      : NextResponse.next();
   if (origin?.startsWith("chrome-extension://") && EXTENSION_PATHS.some((p) => p.test(pathname))) {
-    return NextResponse.next();
+    return pass();
   }
   // An agent key may call the MCP endpoint and nothing else. The route itself checks the key.
   if (pathname === "/api/mcp" && (req.method === "POST" || (req.method === "GET" && req.headers.get("accept")?.includes("text/event-stream"))) && !origin && req.headers.get("authorization")?.startsWith("Bearer dhk_")) {
-    return NextResponse.next();
+    return pass();
   }
-  if (process.env.DONEONCE_STRICT && !authorised && !OPEN_PATHS.test(pathname)) {
-    return refuse(401, "Open Dohoro from its app window, or send its access token.");
-  }
-  if (origin && origin !== `http://${host}`) return refuse(403, "Cross-origin requests are not accepted.");
-  if (["GET", "HEAD", "OPTIONS"].includes(req.method) || origin) return NextResponse.next();
+  const foreign = Boolean(origin) && origin !== `http://${host}`;
+  const elsewhere = () => refuse(403, "Cross-origin requests are not accepted.");
+  if (OPEN_PATHS.test(pathname)) return foreign ? elsewhere() : NextResponse.next();
 
-  if (authorised) return NextResponse.next();
-  return refuse(401, "Send 'Authorization: Bearer <DONEONCE_TOKEN>' for requests made outside the app.");
+  const port = /:(\d+)$/.exec(host)?.[1] ?? "";
+  // The sign-in link. The key is taken out of the address at once.
+  const key = req.nextUrl.searchParams.get("key");
+  if (key !== null && req.method === "GET" && !pathname.startsWith("/api/")) {
+    if (!same(key, accessToken())) {
+      return over("sign-in", 20) ? refuse(429, "Too many wrong keys. Wait a minute and try again.") : signInPage();
+    }
+    const clean = new URL(req.url);
+    clean.searchParams.delete("key");
+    const response = new NextResponse(null, { status: 303, headers: { location: `http://${host}${clean.pathname}${clean.search}`, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+    response.cookies.set(sessionCookie(port), sessionValue(), { httpOnly: true, sameSite: "strict", path: "/", maxAge: 60 * 60 * 24 * 90 });
+    return response;
+  }
+
+  const authorised =
+    same(req.headers.get("authorization") ?? "", `Bearer ${accessToken()}`) ||
+    same(req.cookies.get(sessionCookie(port))?.value ?? "", sessionValue()) ||
+    (fromRunner && same(req.headers.get("x-doneonce-runner")!, runnerValue()));
+  if (authorised) return foreign ? elsewhere() : pass();
+
+  // A web page from elsewhere is told so, rather than invited to sign in.
+  if (foreign && !req.headers.has("authorization")) return elsewhere();
+  const wantsPage = ["GET", "HEAD"].includes(req.method) && !pathname.startsWith("/api/") && req.headers.get("accept")?.includes("text/html");
+  return wantsPage ? signInPage() : refuse(401, "Sign in to Dohoro, or send 'Authorization: Bearer <access token>'.");
 }
 
 /**

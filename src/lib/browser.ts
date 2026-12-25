@@ -1,4 +1,5 @@
 import { chromium, type BrowserContext, type LaunchOptions } from "playwright";
+import { runnerValue } from "@/lib/access";
 import { dataDir } from "@/lib/paths";
 import { checkRequest } from "@/lib/netpolicy";
 import { startGuard } from "@/lib/netguard";
@@ -56,11 +57,9 @@ export async function fence(context: BrowserContext, allowedOrigins: readonly st
       if (!local) return route.continue();
       // A local page the workflow was allowed to use. Mark it as coming from the runner, so Dohoro's
       // own service only lets it reach the sample portal (src/proxy.ts).
-      const headers: Record<string, string> = { ...route.request().headers(), "x-doneonce-runner": "1" };
-      const token = process.env.DONEONCE_TOKEN;
-      if (process.env.DONEONCE_STRICT && token && new URL(url).host === `127.0.0.1:${process.env.PORT}`) {
-        headers.authorization = `Bearer ${token}`;
-      }
+      // Only our own service gets the runner's key, and the key only opens the sample portal.
+      const own = new URL(url).port === process.env.PORT;
+      const headers: Record<string, string> = { ...route.request().headers(), "x-doneonce-runner": own ? runnerValue() : "1" };
       await route.continue({ headers });
     },
   );

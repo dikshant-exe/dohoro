@@ -236,4 +236,18 @@ describe("screens", () => {
     }
     await page.unroute("**/api/**");
   });
+
+  it("a browser that has not signed in can paste the key and get in", async () => {
+    const context = await browser.newContext();
+    const fresh = await context.newPage();
+    assert.equal((await fresh.goto(BASE + "/"))!.status(), 401);
+    await fresh.getByLabel("Access key").fill("test-token");
+    await fresh.getByRole("button", { name: "Sign in" }).click();
+    await fresh.waitForURL(BASE + "/");
+    assert.notEqual(await fresh.locator("h1").first().innerText(), "Sign in to Dohoro");
+    assert.ok(!fresh.url().includes("test-token"), fresh.url());
+    await fresh.goto(BASE + "/library");
+    await expect(fresh.getByText(/workflows?$/).first()).toBeVisible();
+    await context.close();
+  });
 });

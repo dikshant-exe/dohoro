@@ -4,6 +4,7 @@ import { hardenImported } from "../src/lib/workflow/imported";
 import { toCsv } from "../src/lib/csv";
 
 // Attacks that once worked, or must never start working. Needs the app on 127.0.0.1:3100.
+import { runnerValue } from "../src/lib/access";
 const BASE = "http://127.0.0.1:3100";
 const send = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   fetch(BASE + path, {
@@ -43,7 +44,8 @@ describe("hostile input", () => {
     const marked = { "x-doneonce-runner": "1", origin: BASE };
     assert.equal((await send("/api/email", { action: "send" }, marked)).status, 403);
     assert.equal((await fetch(`${BASE}/settings`, { headers: marked })).status, 403);
-    assert.equal((await fetch(`${BASE}/portal`, { headers: marked })).status, 200);
+    assert.equal((await fetch(`${BASE}/portal`, { headers: marked })).status, 401, "the marker alone opens nothing");
+    assert.equal((await fetch(`${BASE}/portal`, { headers: { "x-doneonce-runner": runnerValue() } })).status, 200);
   });
 
   it("answers an odd access token with a refusal, not a server error", async () => {

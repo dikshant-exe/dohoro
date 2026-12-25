@@ -141,6 +141,7 @@ describe("errors and housekeeping", () => {
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+      await page.goto(`${BASE}/?key=test-token`);
       const crashes: string[] = [];
       page.on("pageerror", (e) => crashes.push(e.message));
       for (const path of ["/", "/teach", "/library", "/runs/new", `/runs/new?workflowId=${id}`, "/runs", "/inbox", "/email", "/settings", `/workflows/${id}`]) {

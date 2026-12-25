@@ -68,6 +68,7 @@ describe("MCP and workflow packages", () => {
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage();
+      await page.goto(`${BASE}/?key=test-token`);
       const count = async () => (await api("/api/workflows")).json.workflows.length;
       const before = await count();
       await page.goto(`${BASE}/library`);
@@ -193,7 +194,7 @@ describe("agent keys", () => {
       const r = await asAgent(reader.token, path, body);
       assert.ok([401, 403].includes(r.status), `${path} answered ${r.status}`);
     }
-    assert.equal((await asAgent(reader.token, "/api/mcp")).status, 403, "and it cannot read the activity log");
+    assert.equal((await asAgent(reader.token, "/api/mcp")).status, 401, "and it cannot read the activity log");
   });
 
   it("refuses a made-up key and one that has been removed", async () => {

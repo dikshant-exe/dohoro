@@ -18,6 +18,17 @@ export async function register() {
   await recoverOutbox();
   const { reconcileInterruptedRuns } = await import("@/lib/runtime/runner");
   await reconcileInterruptedRuns();
+  // Run from source: say how to sign in. The desktop app signs its own window in.
+  if (!process.env.DONEONCE_TOKEN) {
+    const { accessToken, tokenFile } = await import("@/lib/access");
+    const key = accessToken();
+    // The key itself only goes to a person's terminal, never into a redirected log.
+    console.log(
+      process.stdout.isTTY
+        ? `\nSign in to Dohoro: http://127.0.0.1:${process.env.PORT ?? 3000}/?key=${key}\n`
+        : `\nDohoro needs its access key to sign in. It is in ${tokenFile()}\n`,
+    );
+  }
   const { runDue } = await import("@/lib/schedule");
   setInterval(() => void runDue().catch((err) => logError("Repeat check failed", err)), 30_000).unref();
 }
