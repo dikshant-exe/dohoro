@@ -59,6 +59,7 @@
     "directories": {
       "output": "release"
     },
+    "icon": "assets/icon.png",
     "files": [
       "electron/**",
       "package.json",
