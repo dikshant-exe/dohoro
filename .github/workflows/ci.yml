@@ -49,7 +49,7 @@ jobs:
       - run: npm run test:all
         env:
           DONEONCE_TEST_BROWSER: ${{ matrix.browser }}
-          DONEONCE_TEST_FILES: e2e,netfence,repair
+          DONEONCE_TEST_FILES: e2e,approvals,repair
 
   build:
     needs: test
