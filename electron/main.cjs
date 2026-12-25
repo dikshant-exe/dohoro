@@ -155,6 +155,8 @@ else {
         // Used by the release build to prove the packaged app really starts.
         const title = await win.webContents.executeJavaScript("document.querySelector('h1')?.textContent");
         console.log(`SMOKE ${title}`);
+        // And that another program on this computer is turned away.
+        console.log(`SMOKE unsigned ${(await fetch(`${URL_BASE}/api/settings`)).status}`);
         app.quit();
       }
     } catch (err) {

@@ -27,6 +27,30 @@ jobs:
       - run: npm run test:all
       - run: npm audit --omit=dev
 
+  # The same journeys, with the Chrome and Edge people actually have instead of the bundled Chromium.
+  browsers:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, browser: chrome }
+          - { os: windows-latest, browser: chrome }
+          - { os: windows-latest, browser: msedge }
+          - { os: macos-15-intel, browser: chrome }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # The test's own window is Chromium; Dohoro drives the branded browser.
+      - run: npx playwright install chromium
+      - run: npm run test:all
+        env:
+          DONEONCE_TEST_BROWSER: ${{ matrix.browser }}
+          DONEONCE_TEST_FILES: e2e,netfence,repair
+
   build:
     needs: test
     strategy:
@@ -101,6 +125,7 @@ jobs:
             Linux) base="$HOME/.config" ;;
           esac
           first=$(launch); echo "$first"; grep -q "SMOKE Home" <<< "$first"
+          grep -q "SMOKE unsigned 401" <<< "$first"
           token1=$(find "$base" -name token.txt -path "*ohoro*" | head -1)
           db=$(find "$base" -name doneonce.db -path "*ohoro*" | head -1)
           echo "token file: $token1"; echo "database: $db"
