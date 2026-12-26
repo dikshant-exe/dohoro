@@ -57,13 +57,15 @@ describe("backup and restore", () => {
     const wf = await createWorkflowFromSpec(c.spec, { note: "t" });
     const run = await createRun({ workflowId: wf!.id, workflowVersion: 1, mode: "single", input: {} });
     const row = (title: string, payload: Record<string, unknown>) => ({ runId: run.id, kind: "email-draft", title, payload, status: "approved", contentHash: "h", approvedHash: "h" });
-    await db.insert(reviewItems).values([row("sent", { sentAt: "2026-01-01" }), row("practice", { deliveredAt: "2026-01-01" })]);
+    // Only an email can have been sent. A click or submit claiming so is a forged backup asking to run unapproved.
+    const forged = { ...row("action", { sentAt: "2026-01-01" }), kind: "structured-change" };
+    await db.insert(reviewItems).values([row("sent", { sentAt: "2026-01-01" }), row("practice", { deliveredAt: "2026-01-01" }), forged]);
     await stageRestore(await createBackup());
     const client = createClient({ url: `file:${join(pendingDir(), "doneonce.db")}` });
     const got = (await client.execute("SELECT title, status, payload FROM review_items ORDER BY title")).rows.map((r) => [r[0], r[1], JSON.parse(String(r[2]))]);
     client.close();
     rmSync(pendingDir(), { recursive: true, force: true });
-    assert.deepEqual(got, [["practice", "pending", {}], ["sent", "approved", { sentAt: "2026-01-01" }]]);
+    assert.deepEqual(got, [["action", "pending", { sentAt: "2026-01-01" }], ["practice", "pending", {}], ["sent", "approved", { sentAt: "2026-01-01" }]]);
   });
 
   it("strips approvals into the file it keeps, even when the backup asks for a write-ahead log", async () => {

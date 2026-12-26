@@ -4,7 +4,7 @@
   if (window.__donceRecorder) return;
   // Tell the portal's built-in recorder to stand down, so nothing is recorded twice.
   document.documentElement.dataset.donceExtension = "on";
-  const SENSITIVE = /(pass|pwd|secret|token|api[-_]?key|otp|one[-_]?time|auth|session|cookie|credit|card|ssn|private)/i;
+  const SENSITIVE = /(pass|pwd|secret|token|api[-_ ]?key|otp|one[-_ ]?time|auth|session|cookie|credit|card|cvv|cvc|security[-_ ]?code|(?<![a-z])pin(?![a-z])|ssn|private)/i;
   const emitted = new Map();
   const timers = new Map();
 

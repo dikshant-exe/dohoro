@@ -178,7 +178,7 @@ function checkAndDisarm(dbPath: string, ownPort: string): number {
       save.run(JSON.stringify(safe.spec), String(row.id));
     }
     // What was already sent stays as history (the send route refuses it). Everything else needs approval again.
-    staged.exec("UPDATE review_items SET status = 'pending', approved_hash = NULL, decided_at = NULL, payload = json_remove(payload, '$.deliveredAt') WHERE status = 'approved' AND json_extract(payload, '$.sentAt') IS NULL");
+    staged.exec("UPDATE review_items SET status = 'pending', approved_hash = NULL, decided_at = NULL, payload = json_remove(payload, '$.deliveredAt') WHERE status = 'approved' AND (kind = 'structured-change' OR json_extract(payload, '$.sentAt') IS NULL)");
     staged.exec("UPDATE outbox SET status = 'draft', approved_hash = NULL WHERE status = 'approved'");
     // A send that was in progress has an unknown outcome. It must never be sent again silently.
     staged.exec("UPDATE outbox SET status = 'uncertain' WHERE status = 'sending'");

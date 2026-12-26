@@ -44,7 +44,8 @@ describe("deleting", () => {
   it("forgets what was typed in a discarded recording", async () => {
     const store = await import("../src/lib/store");
     const recording = await store.createRecording({ title: "t" });
-    await store.appendEvents(recording.id, [{ seq: 1, value: "TYPED-THEN-DISCARDED" }]);
+    // Every captured action rewrites the list, leaving older copies of it in the file.
+    for (let seq = 1; seq <= 60; seq++) await store.appendEvents(recording.id, [{ seq, value: `TYPED-THEN-DISCARDED ${"x".repeat(200)}` }]);
     await store.controlRecording(recording.id, "discard");
     assert.deepEqual((await store.getRecording(recording.id))!.events, []);
     assert.equal(onDisk("TYPED-THEN-DISCARDED"), false);

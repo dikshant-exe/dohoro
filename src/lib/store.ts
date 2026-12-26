@@ -25,8 +25,17 @@ export function hashContent(value: unknown): string {
 
 /* ------------------------------------------------------------------ recordings */
 
-/** Deleted rows are overwritten in the database file, not just marked free. */
-const overwriteDeleted = () => db.run(sql`PRAGMA secure_delete = ON`);
+/**
+ * Rewrites the database file so that nothing deleted can still be read in it. Deleting a row, and
+ * every earlier change to it, leaves old copies in free space until this is done.
+ */
+async function scrub() {
+  try {
+    await db.run(sql`VACUUM`);
+  } catch (err) {
+    logError("Deleted data will be cleared from the database file at the next deletion", err);
+  }
+}
 
 export async function createRecording(input: { title: string; startUrl?: string; origin?: string }) {
   const pairingCode = randomBytes(8).toString("hex").toUpperCase();
@@ -60,13 +69,13 @@ export async function controlRecording(id: string, action: "start" | "pause" | "
     : action === "resume" ? "recording"
     : action === "stop" ? "stopped"
     : "discarded";
-  // A discarded demonstration keeps nothing of what was typed during it.
-  if (next === "discarded") await overwriteDeleted();
   const [row] = await db
     .update(recordings)
     .set({ status: next, events: next === "discarded" ? [] : undefined, stoppedAt: action === "stop" || action === "discard" ? new Date() : undefined })
     .where(eq(recordings.id, id))
     .returning();
+  // A discarded demonstration keeps nothing of what was typed during it.
+  if (next === "discarded") await scrub();
   return row!;
 }
 
@@ -75,6 +84,7 @@ export async function removeEvent(id: string, seq: number) {
   if (!rec) throw new Error("Recording not found");
   const events = ((rec.events ?? []) as { seq: number }[]).filter((e) => e.seq !== seq);
   await db.update(recordings).set({ events }).where(eq(recordings.id, id));
+  await scrub();
   return events;
 }
 
@@ -446,7 +456,13 @@ export async function findMatchingDraft(to: string, subject: string, body: strin
 /* ---------------------------------------------------------------------- deleting */
 
 export async function deleteRun(id: string) {
-  await overwriteDeleted();
+  const left = await removeRun(id);
+  await scrub();
+  if (left) throw new Error("The run was deleted, but some of its downloaded files are still in use. They are removed by Erase my data.");
+}
+
+/** Returns true if some downloaded files could not be removed. */
+async function removeRun(id: string) {
   await db.delete(reviewItems).where(eq(reviewItems.runId, id));
   await db.delete(runSteps).where(eq(runSteps.runId, id));
   await db.delete(batchItems).where(eq(batchItems.runId, id));
@@ -456,13 +472,14 @@ export async function deleteRun(id: string) {
     rmSync(join(dataDir("runs"), id), { recursive: true, force: true, maxRetries: 5 });
   } catch (err) {
     logError("delete run files", err);
-    throw new Error("The run was deleted, but some of its downloaded files are still in use. They are removed by Erase my data.");
+    return true;
   }
+  return false;
 }
 
 /** Removes the workflow, its versions and its run history. */
 export async function deleteWorkflow(id: string) {
-  for (const run of await db.select().from(runs).where(eq(runs.workflowId, id))) await deleteRun(run.id);
+  for (const run of await db.select().from(runs).where(eq(runs.workflowId, id))) await removeRun(run.id);
   const [wf] = await db.select().from(workflows).where(eq(workflows.id, id)).limit(1);
   await db.delete(workflowVersions).where(eq(workflowVersions.workflowId, id));
   await db.delete(workflows).where(eq(workflows.id, id));
@@ -471,6 +488,7 @@ export async function deleteWorkflow(id: string) {
   if (from && !(await db.select({ id: workflows.id }).from(workflows).where(eq(workflows.sourceRecordingId, from)).limit(1)).length) {
     await db.delete(recordings).where(eq(recordings.id, from));
   }
+  await scrub();
 }
 
 export async function runIdsFor(workflowId: string) {

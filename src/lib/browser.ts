@@ -4,7 +4,7 @@ import { dataDir } from "@/lib/paths";
 import { checkRequest } from "@/lib/netpolicy";
 import { startGuard } from "@/lib/netguard";
 import { logError } from "@/lib/log";
-import { lockProfileWhenClosed, unlockProfile } from "@/lib/profile-vault";
+import { lockProfileWhenClosed, stillSealed, unlockProfile } from "@/lib/profile-vault";
 
 /** Prefer the Chrome or Edge already installed; fall back to Playwright's Chromium. */
 const CHANNELS = process.env.DONEONCE_BROWSER ? [process.env.DONEONCE_BROWSER] : ["chrome", "msedge", "chromium"];
@@ -102,7 +102,10 @@ export async function openProfile(owner: string, allowedOrigins: readonly string
   // The last session may still be encrypting its sign-ins. Never open a half-packed profile.
   await state.__donceLocking?.catch(() => {});
   try {
-    unlockProfile(dataDir("browser-profile"));
+    // Opening an empty browser over sign-ins that could not be unpacked would overwrite them on close.
+    if (!unlockProfile(dataDir("browser-profile")) && stillSealed(dataDir("browser-profile"))) {
+      throw new Error("Your saved website sign-ins could not be unpacked, and were left as they are. Free some disk space and try again, or use Settings, Sign out of all websites, to start over.");
+    }
     held.context = await firstAvailable((channel) =>
       chromium.launchPersistentContext(dataDir("browser-profile"), {
         channel,

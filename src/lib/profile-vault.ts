@@ -102,10 +102,19 @@ export function unlockProfile(profile: string): boolean {
   return true;
 }
 
+/** True while an encrypted copy exists that has not been unpacked into the folder. */
+export const stillSealed = (profile: string) => existsSync(sealedFile(profile)) && !existsSync(join(profile, MARK));
+
 /** Call after the browser has closed. Encrypts and removes the plain folder when a key exists. */
 export function lockProfile(profile: string): "locked" | "no-key" | "empty" | "too-large" {
   if (!hasFiles(profile)) return "empty";
   if (!vaultState().protected) return "no-key";
+  // An encrypted copy beside a folder without the mark means unpacking was cut off. Sealing that
+  // folder would replace every saved sign-in with whatever had been written so far.
+  if (existsSync(sealedFile(profile)) && !existsSync(join(profile, MARK))) {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    return "empty";
+  }
   try {
     const sealed = sealBytes(pack(profile));
     if (!sealed) return "no-key";

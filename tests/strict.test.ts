@@ -258,6 +258,20 @@ describe("website sign-ins on disk", () => {
     assert.equal(existsSync(`${dir}.enc`), true, "the encrypted copy is kept");
   });
 
+  it("a start-up after a cut-off unpack does not seal the half-written folder over your sign-ins", async () => {
+    const dir = fresh();
+    const { mkdirSync, writeFileSync, readFileSync } = await import("node:fs");
+    const { lockProfile, unlockProfile } = await import("../src/lib/profile-vault");
+    mkdirSync(join(dir, "Default"), { recursive: true });
+    writeFileSync(join(dir, "Default", "Cookies"), "good");
+    assert.equal(lockProfile(dir), "locked");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "Local State"), "{}"); // written before the crash; no mark
+    assert.equal(lockProfile(dir), "empty", "what Dohoro does when it starts");
+    assert.equal(unlockProfile(dir), true);
+    assert.equal(readFileSync(join(dir, "Default", "Cookies"), "utf8"), "good");
+  });
+
   it("a half-finished unlock never overrides the complete encrypted copy", async () => {
     const dir = fresh();
     const { mkdirSync, writeFileSync, readFileSync } = await import("node:fs");

@@ -52,7 +52,7 @@ export const recordedEventSchema = z.object({
 export type RecordedEvent = z.infer<typeof recordedEventSchema>;
 
 const SENSITIVE_NAME =
-  /(pass|pwd|secret|token|api[-_]?key|otp|one[-_]?time|auth|session|cookie|credit|card|ssn|private)/i;
+  /(pass|pwd|secret|token|api[-_ ]?key|otp|one[-_ ]?time|auth|session|cookie|credit|card|cvv|cvc|security[-_ ]?code|(?<![a-z])pin(?![a-z])|ssn|private)/i;
 
 /**
  * Deterministic, page-side redaction. Runs before any value leaves the browser.
@@ -94,6 +94,11 @@ export function sanitizeEvent(raw: unknown): RecordedEvent {
   // Addresses can carry session tokens in their query string.
   ev.url = stripSecretParams(ev.url);
   if (ev.target?.href) ev.target.href = stripSecretParams(ev.target.href);
+  // The page decides first, but it is not trusted to: an older or altered recorder may send the value.
+  if (ev.type !== "click" && ev.target && isSensitiveField(ev.target).sensitive) {
+    ev.redacted = true;
+    ev.redactionReason ??= "sensitive field";
+  }
   if (ev.redacted) {
     delete (ev as { value?: string }).value;
   }

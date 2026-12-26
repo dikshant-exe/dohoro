@@ -365,3 +365,37 @@ describe("dropdowns that sound like attachments", () => {
     assert.equal(select("Passport"), "string");
   });
 });
+
+describe("what typed data can travel", () => {
+  it("a shared workflow loses what addresses carry, and keeps placeholders", async () => {
+    const { withoutAddressData } = await import("../src/lib/workflow/share");
+    const out = withoutAddressData({
+      url: "https://shop.example/search?q=jane%40private.org&page={{page}}#secret=1",
+      css: 'a[href="/find?name=Jane"]',
+      route: "https://app.example/#/clients?name=Jane",
+      plain: "https://app.example/clients",
+    });
+    assert.equal(out.removed, true);
+    assert.deepEqual(out.value, {
+      url: "https://shop.example/search?page={{page}}",
+      css: 'a[href="/find"]',
+      route: "https://app.example/#/clients",
+      plain: "https://app.example/clients",
+    });
+    assert.equal(withoutAddressData({ url: "https://a.example/x" }).removed, false);
+  });
+
+  it("card security codes and PINs are dropped by the server even if the recorder sent them", () => {
+    for (const nameAttr of ["cvv", "cvc", "card_pin", "PIN", "securityCode", "security code"]) {
+      const event = sanitizeEvent({ seq: 1, type: "fill", ts: new Date().toISOString(), origin: "https://a.example", url: "https://a.example/pay", redacted: false, value: "123", target: { tag: "input", type: "text", nameAttr } });
+      assert.equal(event.redacted, true, nameAttr);
+      assert.equal("value" in event && event.value !== undefined, false, nameAttr);
+    }
+    assert.equal(isSensitiveField({ nameAttr: "shipping_address" }).sensitive, false, "not every word with those letters");
+  });
+
+  it("the browser extension and the server use the same list of sensitive names", () => {
+    const list = (file: string) => /const SENSITIVE(?:_NAME)? =\s*(\/.+\/i);/.exec(readFileSync(file, "utf8"))![1];
+    assert.equal(list("extension/content.js"), list("src/lib/recorder/events.ts"));
+  });
+});
