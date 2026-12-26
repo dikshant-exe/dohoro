@@ -26,7 +26,7 @@ before(async () => {
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  browser = await launchClean();
+  browser = await launchClean([origin]);
   page = await (await browser.newContext({ acceptDownloads: true })).newPage();
 });
 after(async () => {

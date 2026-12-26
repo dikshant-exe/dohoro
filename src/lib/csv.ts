@@ -19,8 +19,11 @@ export function parseCsv(text: string): ParsedCsv {
   let field = "";
   let row: string[] = [];
   let inQuotes = false;
+  let line = 1;
+  let quoteLine = 0;
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
+    if (c === "\n") line++;
     if (inQuotes) {
       if (c === '"') {
         if (src[i + 1] === '"') { field += '"'; i++; }
@@ -28,6 +31,7 @@ export function parseCsv(text: string): ParsedCsv {
       } else field += c;
     } else if (c === '"') {
       inQuotes = true;
+      quoteLine = line;
     } else if (c === ",") {
       row.push(field); field = "";
     } else if (c === "\n") {
@@ -42,6 +46,8 @@ export function parseCsv(text: string): ParsedCsv {
   if (!rows.length) return { headers: [], rows: [], errors: [{ line: 0, message: "The file is empty." }] };
   const headers = rows[0].map((h, i) => h.trim() || `column_${i + 1}`);
   const dupes = headers.filter((h, i) => headers.indexOf(h) !== i);
+  // Without this, everything after a stray quote would vanish into one cell.
+  if (inQuotes) errors.push({ line: quoteLine, message: `A quote opened on line ${quoteLine} is never closed, so the rows after it cannot be read. Add the missing " and try again.` });
   if (dupes.length) errors.push({ line: 1, message: `Duplicate column name(s): ${[...new Set(dupes)].join(", ")}.` });
 
   const out: CsvRow[] = [];

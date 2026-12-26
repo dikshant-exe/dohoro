@@ -1,11 +1,13 @@
 import { readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db, DB_FILE } from "@/db";
 import { mailboxMessages, outbox, recordings, runs, workflows } from "@/db/schema";
+import { tokenFile } from "@/lib/access";
 import { jsonError, readJson } from "@/lib/api";
 import { closeProfile, profileOwner } from "@/lib/browser";
+import { logError } from "@/lib/log";
 import { dataDir } from "@/lib/paths";
 import { isRunActive } from "@/lib/runtime/runner";
 import { readSettings, writeSettings } from "@/lib/settings";
@@ -28,10 +30,21 @@ export async function POST(req: Request) {
   await db.run(sql`VACUUM`);
 
   const { acceptedTerms } = readSettings();
-  // Sign-ins, added files, run evidence and settings. The database file stays, now empty.
+  // Sign-ins, added files, run evidence, settings, and any copy of the database. The database
+  // itself stays, now empty, and so does the sign-in key, so you are not locked out.
+  const keep = new Set([...["", "-wal", "-shm", "-journal"].map((s) => basename(DB_FILE) + s), basename(tokenFile())]);
+  let held = 0;
   for (const name of readdirSync(dataDir())) {
-    if (!/\.(db|sqlite)(-\w+)?$/.test(name)) rmSync(join(dataDir(), name), { recursive: true, force: true, maxRetries: 5 });
+    if (keep.has(name)) continue;
+    try {
+      rmSync(join(dataDir(), name), { recursive: true, force: true, maxRetries: 5 });
+    } catch (err) {
+      held++;
+      logError("erase", err);
+    }
   }
   writeSettings({ acceptedTerms });
+  // Windows can keep a file locked for a while. Never say everything is gone when it is not.
+  if (held) return jsonError("Most of your data was erased, but some files are still in use. Quit Dohoro, open it again and erase once more.", 409);
   return NextResponse.json({ erased: true });
 }

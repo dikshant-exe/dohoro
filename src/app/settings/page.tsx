@@ -31,7 +31,9 @@ export default function SettingsPage() {
   const [signIns, setSignIns] = useState<string>("none");
   const [storage, setStorage] = useState<{ protected: boolean; reason: string } | null>(null);
 
-  const apply = (d: { agents?: typeof agents; limits?: { emailsPerDay: number; maxRows: number }; mcp?: { read: boolean; prepare: boolean; cancel: boolean }; signIns?: string; storage?: { protected: boolean; reason: string }; doNotEmail?: string[]; smtp: (typeof EMPTY_SMTP & { hasPassword: boolean }) | null; ai: (typeof EMPTY_AI & { hasKey: boolean }) | null }) => {
+  const [damaged, setDamaged] = useState(false);
+  const apply = (d: { damaged?: boolean; agents?: typeof agents; limits?: { emailsPerDay: number; maxRows: number }; mcp?: { read: boolean; prepare: boolean; cancel: boolean }; signIns?: string; storage?: { protected: boolean; reason: string }; doNotEmail?: string[]; smtp: (typeof EMPTY_SMTP & { hasPassword: boolean }) | null; ai: (typeof EMPTY_AI & { hasKey: boolean }) | null }) => {
+    setDamaged(Boolean(d.damaged));
     setStorage(d.storage ?? null);
     setSignIns(d.signIns ?? "none");
     if (d.mcp) setMcp(d.mcp);
@@ -65,21 +67,40 @@ export default function SettingsPage() {
     });
 
   return (
-    <main className="max-w-2xl space-y-6 pt-6">
+    <main className="max-w-2xl space-y-6 pt-7">
+      {damaged && (
+        <div role="alert" className="rounded-md border border-[var(--warn)] p-4 text-sm">
+          <p className="font-medium">Your settings file was damaged, so Dohoro started again with empty settings.</p>
+          <p className="mt-1 text-[var(--ink-soft)]">
+            Your do-not-email list, safety limits, agent permissions and mail and AI details were reset. Sending email stays off until you check them below and confirm. The damaged file was kept next to your data.
+          </p>
+          <div className="mt-3">
+            <Btn onClick={() => save({ action: "ack-damaged" })}>I have checked my settings</Btn>
+          </div>
+        </div>
+      )}
       <div>
-        <h1 className="text-2xl font-semibold">Settings</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight">Settings</h1>
         {storage && (
           <p role="status" className="mt-1 text-sm text-[var(--ink-soft)]">
             {storage.protected ? "Saved passwords and keys are locked with your operating system's secure store." : storage.reason}
           </p>
         )}
-        <p className="mt-1 text-sm text-[var(--ink-soft)]">Kept in one private file on this computer. Passwords and keys are never shown again or exported.</p>
+        <p className="mt-1 text-sm text-[var(--ink-soft)]">Passwords and keys are never shown again or exported.</p>
       </div>
       {notice && <p role="status" className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm">{notice}</p>}
       {error && <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
 
-      <Panel>
-        <PanelHead title="Email account" note="Gmail, Outlook and Yahoo need an “app password”, not your normal password. Some work and Outlook accounts block this kind of sign-in." />
+      <nav aria-label="Settings sections" className="flex flex-wrap gap-2 text-[0.8125rem]">
+        {[["email", "Email"], ["ai", "AI"], ["backup", "Backup"], ["limits", "Limits"], ["agents", "Agents"]].map(([id, label]) => (
+          <a key={id} href={`#${id}`} className="rounded-full border border-[var(--line-strong)] bg-[var(--bg-raised)] px-3 py-1 font-medium hover:bg-[var(--bg-sunken)]">
+            {label}
+          </a>
+        ))}
+      </nav>
+
+      <Panel id="email" className="scroll-mt-4">
+        <PanelHead title="Email account" note="Gmail and Yahoo need an “app password”, not your normal password. Dohoro signs in with a password only, so accounts that require a “Sign in with Microsoft or Google” window will not work, including some work and school accounts." />
         <form
           className="space-y-4 p-5"
           onSubmit={(e) => {
@@ -92,6 +113,11 @@ export default function SettingsPage() {
               <Btn key={name} variant="ghost" onClick={() => setSmtp({ ...smtp, ...p })}>{name}</Btn>
             ))}
           </div>
+          {/(\.outlook\.com|^smtp\.live\.com)$/i.test(smtp.host.trim()) && (
+            <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
+              Outlook.com, Hotmail and Live addresses will not work: Microsoft requires a sign-in method Dohoro does not have. Use another email account.
+            </p>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Server">
               <input className={inputCls} value={smtp.host} onChange={(e) => setSmtp({ ...smtp, host: e.target.value })} required />
@@ -129,7 +155,7 @@ export default function SettingsPage() {
         </form>
       </Panel>
 
-      <Panel>
+      <Panel id="ai" className="scroll-mt-4">
         <PanelHead title="AI suggestions (optional)" note="Your own account with any OpenAI-compatible service, or a local one such as Ollama. It only ever sees step names, column names and the sentence you type." />
         <form
           className="space-y-4 p-5"
@@ -154,7 +180,7 @@ export default function SettingsPage() {
         </form>
       </Panel>
 
-      <Panel>
+      <Panel id="backup" className="scroll-mt-4">
         <PanelHead title="Back up and restore" note="A backup holds your workflows, history, emails and uploaded files. It does not hold passwords, keys or website sign-ins; add those again on a new computer." />
         <div className="space-y-3 p-5">
           <Btn
@@ -191,7 +217,7 @@ export default function SettingsPage() {
                     const res = await fetch("/api/backup", { method: "POST", body: file });
                     const d = (await res.json().catch(() => ({}))) as { error?: string; workflows?: number; files?: number };
                     if (!res.ok) throw new Error(d.error ?? "That backup could not be used.");
-                    return `Backup checked: ${d.workflows} workflow(s) and ${d.files} file(s). Quit and reopen Dohoro to finish restoring.`;
+                    return `Backup checked: ${d.workflows} ${d.workflows === 1 ? "workflow" : "workflows"} and ${d.files} ${d.files === 1 ? "file" : "files"}. Quit and reopen Dohoro to finish restoring.`;
                   });
                 }}
               />
@@ -200,7 +226,7 @@ export default function SettingsPage() {
         </div>
       </Panel>
 
-      <Panel>
+      <Panel id="limits" className="scroll-mt-4">
         <PanelHead title="Safety limits" note="Mail providers block accounts that send too much, and a mistake in a big file is expensive. Dohoro stops at these numbers." />
         <form
           className="grid gap-3 p-5 sm:grid-cols-2"
@@ -223,7 +249,7 @@ export default function SettingsPage() {
         </form>
       </Panel>
 
-      <Panel>
+      <Panel id="agents" className="scroll-mt-4">
         <PanelHead title="Connected agents (MCP)" note="Other AI tools that connect to Dohoro with your access token. They can never send email or approve anything, whatever you allow here." />
         <div className="space-y-3 p-5">
           {(
@@ -364,7 +390,7 @@ export default function SettingsPage() {
 
       <p className="text-xs text-[var(--ink-soft)]">
         Dohoro {version} ·{" "}
-        <a className="underline" href="https://github.com/dikshant-exe/build-doneonce-automation-app/releases/latest" target="_blank" rel="noreferrer">
+        <a className="underline" href="https://github.com/dikshant-exe/dohoro/releases/latest" target="_blank" rel="noreferrer">
           Check for a newer version
         </a>
       </p>

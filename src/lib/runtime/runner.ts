@@ -15,12 +15,17 @@ import {
   listReviews,
   getSpec,
   listBatchItems,
+  getStep,
+  itemSteps,
+  nextBatchItem,
+  reviewsFor,
   listSteps,
   patchBatchItem,
   patchRun,
   patchStep,
 } from "@/lib/store";
 import type { WorkflowSpec, WorkflowStep } from "@/lib/workflow/schema";
+import { batchSummary, draftOutcome, REJECTED } from "@/lib/runtime/settle";
 import { describeTarget, executeStep, StepError, withSim, type StepErrorShape } from "@/lib/runtime/interpreter";
 
 /**
@@ -49,28 +54,63 @@ export function isRunActive(runId: string) {
 
 /** After a cancel, nothing that was waiting for a yes can still happen. */
 async function withdrawApprovals(runId: string) {
+  for (const i of await listBatchItems(runId)) if (i.status === "awaiting-review") await patchBatchItem(i.id, { status: "cancelled" });
   for (const s of await allSteps(runId)) if (s.status === "awaiting-review") await patchStep(s.id, { status: "cancelled" });
   for (const r of await listReviews(runId)) {
     if (r.kind !== "structured-change" || r.status === "rejected") continue;
     await decideReview(r.id, "reject");
-    if (r.batchItemId) {
-      const item = (await listBatchItems(runId)).find((i) => i.id === r.batchItemId);
-      if (item?.status === "awaiting-review") await patchBatchItem(item.id, { status: "cancelled" });
-    }
   }
 }
 
+/**
+ * Nothing in a cancelled run is left waiting to happen. Called once the executor
+ * has stopped, or when there was none: a row or step it was holding is closed too.
+ */
+async function closeCancelled(runId: string, spec?: WorkflowSpec) {
+  for (const s of await allSteps(runId)) {
+    if (s.status !== "pending" && s.status !== "running") continue;
+    // A change cut off mid-way may have happened; "cancelled" would claim it did not.
+    const unsure = s.status === "running" && spec?.steps.find((x) => x.id === s.stepId)?.sideEffect === "external-write";
+    await patchStep(s.id, { status: unsure ? "uncertain" : "cancelled" });
+  }
+  for (const i of await listBatchItems(runId)) {
+    if (["pending", "running", "interrupted"].includes(i.status)) await patchBatchItem(i.id, { status: "cancelled" });
+  }
+  await withdrawApprovals(runId);
+}
+
+const FINISHED = ["completed", "cancelled", "failed", "rejected", "preflight-blocked"];
+
+/** A request that does not fit the run's state. Routes answer it with 409. */
+export class RunStateError extends Error {}
+
 export async function controlRun(runId: string, action: "pause" | "resume" | "cancel"): Promise<void> {
+  // A finished run stays finished: pausing or cancelling it must not rewrite what happened.
+  const current = (await getRun(runId))?.status;
+  if (action === "cancel" && current === "cancelled") return;
+  if (action === "cancel" && current && FINISHED.includes(current)) throw new RunStateError(`This run is already ${current}, so there is nothing to cancel.`);
+  if (action === "pause" && current && !["queued", "running", "paused", "interrupted"].includes(current)) {
+    throw new RunStateError(`A run that is ${current} cannot be paused.`);
+  }
   const ex = executors.get(runId);
   if (ex) {
-    if (action === "pause") ex.flags.pause = true;
+    if (action === "pause") {
+      ex.flags.pause = true;
+      resumed.delete(runId);
+    }
     if (action === "cancel") {
       ex.flags.cancel = true;
       ex.abortSoon();
       await patchRun(runId, { status: "cancelled", finishedAt: new Date() });
+      // Rows not started yet are settled now; the one in hand when the executor stops.
+      for (const i of await listBatchItems(runId)) if (i.status === "pending") await patchBatchItem(i.id, { status: "cancelled" });
       await withdrawApprovals(runId);
     }
-    if (action === "resume") ex.flags.pause = false;
+    if (action === "resume") {
+      ex.flags.pause = false;
+      // If it is already too far into stopping to notice, startRun starts it again.
+      resumed.add(runId);
+    }
     return;
   }
   const run = await getRun(runId);
@@ -78,15 +118,7 @@ export async function controlRun(runId: string, action: "pause" | "resume" | "ca
   if (action === "pause") await patchRun(runId, { status: "paused" });
   if (action === "cancel") {
     await patchRun(runId, { status: "cancelled", finishedAt: new Date() });
-    const steps = await allSteps(runId);
-    for (const s of steps) {
-      if (s.status === "pending" || s.status === "running") await patchStep(s.id, { status: "cancelled" });
-    }
-    const items = await listBatchItems(runId);
-    for (const i of items) {
-      if (i.status === "pending" || i.status === "running") await patchBatchItem(i.id, { status: "cancelled" });
-    }
-    await withdrawApprovals(runId);
+    await closeCancelled(runId, await getSpec(run.workflowId, run.workflowVersion) ?? undefined);
   }
 }
 
@@ -118,14 +150,21 @@ export async function reconcileInterruptedRuns(): Promise<string[]> {
   return fixed;
 }
 
+/** Rows before the clean automation browser is replaced, to give its memory back. */
+const ROWS_PER_BROWSER = 50;
+
+/** Runs whose pause was called off while the executor was still there. */
+const resumed = new Set<string>();
+
 export async function startRun(runId: string): Promise<void> {
   if (executors.has(runId)) {
     // Still winding down from the last pause: run once more after it, don't drop the request.
     runAgain.add(runId);
     return;
   }
-  do {
+  for (;;) {
     runAgain.delete(runId);
+    resumed.delete(runId);
     const ex = new RunExecutor(runId);
     executors.set(runId, ex);
     try {
@@ -133,7 +172,13 @@ export async function startRun(runId: string): Promise<void> {
     } finally {
       executors.delete(runId);
     }
-  } while (runAgain.delete(runId) && (await getRun(runId))?.status !== "cancelled");
+    const again = runAgain.delete(runId);
+    const wanted = resumed.delete(runId);
+    if (!again && !wanted) return;
+    const status = (await getRun(runId))?.status;
+    // A resume only matters if the run did end up paused.
+    if (status === "cancelled" || (!again && status !== "paused")) return;
+  }
 }
 
 function sleep(ms: number) {
@@ -146,16 +191,16 @@ class RunExecutor {
   constructor(private runId: string) {}
 
   /** The sample portal runs hidden in a clean browser; real sites use your saved profile. */
-  private async launch(spec: WorkflowSpec): Promise<{ page: Page; dir: string; close: () => Promise<void> }> {
+  private async launch(spec: WorkflowSpec): Promise<{ page: Page; dir: string; close: () => Promise<void>; disposable?: boolean }> {
     const dir = dataDir("runs", this.runId);
     if (spec.allowedOrigins.every(isLocalOrigin)) {
-      const browser = await launchClean();
-      const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true });
-      await fence(context);
-      return { page: await context.newPage(), dir, close: () => browser.close().catch(() => {}) };
+      const browser = await launchClean(spec.allowedOrigins);
+      const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true, serviceWorkers: "block" });
+      await fence(context, spec.allowedOrigins);
+      return { page: await context.newPage(), dir, close: () => browser.close().catch(() => {}), disposable: true };
     }
     const owner = `run ${this.runId.slice(0, 8)}`;
-    const context = await openProfile(owner);
+    const context = await openProfile(owner, spec.allowedOrigins);
     return { page: context.pages()[0] ?? (await context.newPage()), dir, close: () => closeProfile(owner) };
   }
 
@@ -167,7 +212,7 @@ class RunExecutor {
   async start() {
     const run = await getRun(this.runId);
     if (!run) return;
-    if (["completed", "cancelled", "failed"].includes(run.status)) return;
+    if (["completed", "cancelled", "failed", "rejected"].includes(run.status)) return;
     const spec = await getSpec(run.workflowId, run.workflowVersion);
     if (!spec) {
       await patchRun(this.runId, {
@@ -195,7 +240,8 @@ class RunExecutor {
       await patchRun(this.runId, { status: "paused", error: { code: "browser-unavailable", message: err instanceof Error ? err.message : String(err), hint: "Then resume this run." } });
       return;
     }
-    const { page, dir } = session;
+    let { page } = session;
+    const { dir } = session;
     this.close = session.close;
 
     try {
@@ -208,15 +254,20 @@ class RunExecutor {
         const tried = new Set<string>();
         for (;;) {
           if (this.flags.cancel || this.flags.pause) break;
-          const item = (await listBatchItems(this.runId)).find((i) => i.status === "pending" || (i.status === "interrupted" && !tried.has(i.id)));
+          const item = await nextBatchItem(this.runId, tried);
           if (!item) break;
+          // A browser that has run many rows holds on to their memory. The clean one holds nothing
+          // you need between rows, so start a new one. (Your saved sign-ins use a different one.)
+          if (session.disposable && tried.size && tried.size % ROWS_PER_BROWSER === 0) {
+            await session.close();
+            session = await this.launch(spec);
+            page = session.page;
+            this.close = session.close;
+          }
           tried.add(item.id);
           await patchBatchItem(item.id, { status: "running" });
-          const rows = (await allSteps(this.runId)).filter((r) => r.batchItemId === item.id);
-          if (!rows.length) {
-            await createStepRows(this.runId, spec, item.id);
-          }
-          const freshRows = (await allSteps(this.runId)).filter((r) => r.batchItemId === item.id);
+          if (!(await itemSteps(item.id)).length) await createStepRows(this.runId, spec, item.id);
+          const freshRows = await itemSteps(item.id);
           await this.executeSequence(spec, freshRows, item.input as Record<string, string>, item.id, page, dir, simulate);
           await this.finalizeItem(spec, item.id);
           if (this.flags.repair) break;
@@ -224,7 +275,8 @@ class RunExecutor {
         await this.finalizeBatch();
       }
     } catch (err) {
-      await patchRun(this.runId, {
+      // Cancelling closes the browser under the step; that is not a crash.
+      if (!this.flags.cancel) await patchRun(this.runId, {
         status: "failed",
         error: {
           code: "runner-crash",
@@ -234,6 +286,10 @@ class RunExecutor {
         finishedAt: new Date(),
       });
     } finally {
+      if (this.flags.cancel) {
+        await patchRun(this.runId, { status: "cancelled", finishedAt: new Date() });
+        await closeCancelled(this.runId, spec);
+      }
       await session.close();
     }
   }
@@ -278,7 +334,7 @@ class RunExecutor {
 
       // An uncertain draft is settled by looking, not by doing it again.
       if (row.status === "uncertain") {
-        const reviewed = (await listReviews(this.runId)).some((r) => (r.batchItemId ?? null) === batchItemId);
+        const reviewed = (await reviewsFor(this.runId, batchItemId)).length > 0;
         if (reviewed) continue;
         const existing = await findMatchingDraft(String(inputs.recipient ?? ""), String(inputs.subject ?? ""), String(inputs.message ?? ""), row.startedAt ?? undefined);
         if (existing) {
@@ -387,7 +443,7 @@ class RunExecutor {
           if (step.sideEffect === "external-write") {
             await this.handleExternalFailure(step, shape, row.id, batchItemId, inputs, page, startedAt);
             // Uncertain writes may continue to the review step; failures stop here.
-            if ((await allSteps(this.runId)).find((r) => r.id === row.id)?.status !== "uncertain") return;
+            if ((await getStep(row.id))?.status !== "uncertain") return;
             done = true;
             break;
           }
@@ -544,11 +600,11 @@ class RunExecutor {
   }
 
   private async finalizeItem(spec: WorkflowSpec, itemId: string) {
-    const rows = (await allSteps(this.runId)).filter((r) => r.batchItemId === itemId);
+    const rows = await itemSteps(itemId);
     const failed = rows.find((r) => r.status === "failed");
     const uncertain = rows.find((r) => r.status === "uncertain");
     const pending = rows.find((r) => r.status === "pending" || r.status === "running");
-    const itemReviews = (await listReviews(this.runId)).filter((r) => r.batchItemId === itemId);
+    const itemReviews = await reviewsFor(this.runId, itemId);
 
     if (this.flags.cancel) return;
     // A change that may have happened is for you to check; it is never picked up again.
@@ -573,12 +629,13 @@ class RunExecutor {
       await patchBatchItem(itemId, { status: "interrupted" });
       return;
     }
-    if (uncertain || itemReviews.some((r) => r.status === "pending" || r.status === "invalidated")) {
+    const outcome = draftOutcome(itemReviews);
+    if (outcome === "waiting" || (uncertain && !outcome)) {
       await patchBatchItem(itemId, { status: "awaiting-review", finishedAt: new Date() });
       return;
     }
-    if (spec.review.required && itemReviews.length && itemReviews.every((r) => r.status === "approved")) {
-      await patchBatchItem(itemId, { status: "completed", finishedAt: new Date() });
+    if (outcome === "rejected") {
+      await patchBatchItem(itemId, { status: "rejected", error: REJECTED, finishedAt: new Date() });
       return;
     }
     await patchBatchItem(itemId, { status: "completed", finishedAt: new Date() });
@@ -620,9 +677,13 @@ class RunExecutor {
       await patchRun(this.runId, { status: "failed", error: failed.error, finishedAt: new Date() });
       return;
     }
-    const itemReviews = await listReviews(this.runId);
-    if (spec.review.required && itemReviews.some((r) => r.status === "pending")) {
+    const outcome = draftOutcome(await listReviews(this.runId));
+    if (spec.review.required && outcome === "waiting") {
       await patchRun(this.runId, { status: "awaiting-review", finishedAt: new Date() });
+      return;
+    }
+    if (outcome === "rejected") {
+      await patchRun(this.runId, { status: "rejected", error: REJECTED, finishedAt: new Date() });
       return;
     }
     await patchRun(this.runId, { status: "completed", finishedAt: new Date(), error: null });
@@ -647,32 +708,11 @@ class RunExecutor {
       await patchRun(this.runId, { status: "paused" });
       return;
     }
-    const awaiting = items.filter((i) => i.status === "awaiting-review").length;
-    const failed = items.filter((i) => i.status === "failed").length;
-    const completed = items.filter((i) => i.status === "completed").length;
-    const blocked = items.filter((i) => i.status === "blocked").length;
-    const anyRunningLeft = items.some((i) => i.status === "pending");
-    if (anyRunningLeft) {
+    if (items.some((i) => i.status === "pending")) {
       await patchRun(this.runId, { status: "paused" });
       return;
     }
-    if (awaiting > 0) {
-      await patchRun(this.runId, { status: "awaiting-review", finishedAt: new Date() });
-      return;
-    }
-    if (failed + blocked > 0) {
-      await patchRun(this.runId, {
-        status: "needs-attention",
-        error: {
-          code: "partial-failure",
-          message: `${failed} item(s) failed and ${blocked} were blocked by preflight. ${completed} completed.`,
-          hint: "Open the run to see each item's explanation, fix the source data, and rerun only the eligible items.",
-        },
-        finishedAt: new Date(),
-      });
-      return;
-    }
-    await patchRun(this.runId, { status: "completed", finishedAt: new Date(), error: null });
+    await patchRun(this.runId, { ...batchSummary(items), finishedAt: new Date() });
   }
 }
 
@@ -696,7 +736,7 @@ export async function resumeRun(runId: string) {
 }
 
 async function resetItem(runId: string, itemId: string) {
-  const rows = (await allSteps(runId)).filter((r) => r.batchItemId === itemId);
+  const rows = await itemSteps(itemId);
   for (const r of rows) {
     if (r.status === "failed" || r.status === "cancelled") { // never redo an "uncertain" write
       await patchStep(r.id, { status: "pending", error: null, attempts: 0, finishedAt: null });

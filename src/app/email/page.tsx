@@ -112,9 +112,9 @@ export default function EmailPage() {
   };
 
   return (
-    <main className="space-y-6 pt-6">
+    <main className="space-y-6 pt-7">
       <div>
-        <h1 className="text-2xl font-semibold">Email</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight">Email</h1>
         <p className="mt-1 text-sm text-[var(--ink-soft)]">One message, filled in for each person on a list. You check them all before anything goes.</p>
       </div>
 
@@ -132,7 +132,7 @@ export default function EmailPage() {
               type="file"
               accept=".csv,text/csv"
               aria-label="CSV file"
-              className="text-sm"
+              className="max-w-full text-sm"
               onChange={(e) => void e.target.files?.[0]?.text().then(setCsv)}
             />
             <textarea
@@ -167,7 +167,7 @@ export default function EmailPage() {
                 type="file"
                 multiple
                 aria-label="Upload files"
-                className="mt-1 text-sm"
+                className="mt-1 max-w-full text-sm"
                 onChange={(e) => {
                   const form = new FormData();
                   for (const f of e.target.files ?? []) form.append("file", f);

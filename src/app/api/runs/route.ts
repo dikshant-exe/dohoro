@@ -6,7 +6,7 @@ import { limits } from "@/lib/settings";
 import { ATTACHMENT_INDEX } from "@/lib/portal/data";
 import { applyMapping, duplicateKeyFor, type MappingEntry } from "@/lib/preflight";
 import { startRun } from "@/lib/runtime/runner";
-import { validateRunInput } from "@/lib/validate";
+import { declaredOnly, validateRunInput } from "@/lib/validate";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +69,7 @@ export async function POST(req: Request) {
         workflowId: body.workflowId!,
         workflowVersion: spec.version,
         mode: "single",
-        input: { ...(body.input ?? {}), ...(body.simulate ? { __simulate: body.simulate } : {}) } as Record<string, unknown>,
+        input: { ...declaredOnly(spec, (body.input ?? {}) as Record<string, unknown>), ...(body.simulate ? { __simulate: body.simulate } : {}) } as Record<string, unknown>,
         source: body.source ?? "app",
       });
       await createStepRows(run.id, spec);
@@ -78,7 +78,9 @@ export async function POST(req: Request) {
     }
 
     if (!body.csv) return jsonError("csv is required for batch mode");
+    if (body.csv.includes("\u0000")) return jsonError("That does not look like a CSV text file. Export it again as plain CSV.", 422);
     const parsed = parseCsv(body.csv);
+    if (parsed.rows.length === 0) return jsonError("The file has a header but no rows to run.", 422);
     const maxRows = limits().maxRows;
     if (parsed.rows.length > maxRows) return jsonError(`That file has ${parsed.rows.length} rows. The limit is ${maxRows} at a time. Split it, or raise the limit in Settings.`, 422);
     if (parsed.errors.length) {

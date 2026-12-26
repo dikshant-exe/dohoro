@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { LEGAL_VERSION, OWNER, PRIVACY, TERMS, type Section } from "../src/lib/legal";
 
-const SITE = "https://dikshant-exe.github.io/build-doneonce-automation-app/";
+const SITE = "https://dikshant-exe.github.io/dohoro/";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 function page(file: string, title: string, sections: Section[]) {

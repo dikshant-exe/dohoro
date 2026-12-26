@@ -1,3 +1,43 @@
+## New in 0.9.0 (release candidate)
+
+- **Restore is stricter and survives interruption:** a backup that Dohoro could not open (for example from a newer version) is refused up front; a restore cut off part-way finishes next time; two uploads no longer disturb each other.
+- **Restore works on Windows.** It could fail with a file-permission message.
+- **Erase removes database copies too.**
+- **Pressing Send twice** no longer cancels the send.
+- **Closing while starting** now really quits.
+- **Long lists use less memory:** the automation browser is restarted every 50 rows.
+- **Smaller installers:** an unused image library is no longer shipped.
+- **Accessibility:** contrast, target size and narrow-screen fixes on pages with data.
+- **Email accounts:** Outlook.com, Hotmail and Live addresses do not work, because Microsoft requires OAuth. Settings now says so.
+- **Updates:** Electron 45.8.2 and other patch releases.
+- **New interface and website:** every screen redesigned; the review screen says what you approve, why, and what happens either way.
+- **Approvals and results are now accurate:** rejecting every draft ends a run as "Rejected"; runs with blocked or failed rows are no longer reported as completed; a cancelled run's drafts cannot be approved, delivered or sent, and it cannot be resumed; a draft is delivered once; editing a draft keeps its recipient and attachment.
+- **Sign-in when run from source:** every request now needs a key. Before, other accounts on the same computer could read and change your data. The desktop app is unaffected.
+- **Repair is stricter:** only a failed step of a stopped run can be skipped or replaced, and skipping continues that row.
+- **App icon:** installers show Dohoro's icon.
+- **Resume is no longer lost:** pressing Resume while a paused run was still stopping did nothing.
+- **Cancel really stops a list:** unstarted and in-progress rows are closed, and closing the browser no longer marks the run failed.
+- **MCP client compatibility:** the official MCP SDK client can now list workflows; ping and notifications answer correctly.
+- **Restore and backup:** a failed restore puts your data back, and a backup that could not be restored is not offered.
+- **Large lists are much faster:** runs load only what they need.
+- **Loading problems are said plainly** instead of an endless "Loading…" or an empty list.
+- **Page repair works on screen:** the replacement-target buttons were never shown before. Hidden controls are not suggested.
+- **CSV:** a quote that is never closed is reported instead of silently swallowing the rows after it.
+- **Restore:** drafts already sent stay as history instead of returning as pending items that could not be decided.
+- **Settings damage stops email:** if your settings file is damaged, Dohoro keeps a copy, tells you, and will not send email until you confirm.
+- **Attachments are locked at approval:** an attachment that changes after you approved the email is not sent.
+- **Stricter app shell and page policy:** Electron fuses set, scripts need a per-request nonce, only `main` can publish a release.
+- **Pages cannot reach your private network:** the automation browser now connects through a built-in filter that refuses private and local addresses (your router, company intranet, Dohoro itself) unless you allowed that site. Redirects, frames and WebSockets included.
+- **Safer restore:** backups that unpack to far more data than they should, hold too many files, or use odd file names are refused.
+- **No local paths in error messages:** errors shown in the app or returned by the API no longer include folder paths or raw database wording.
+- **Company proxies:** if `HTTP_PROXY`, `HTTPS_PROXY` or `NO_PROXY` are set, the automation browser's filter uses them. System proxy settings are not read yet.
+- **Large files:** a CSV of up to 5000 rows now saves reliably (before, anything over about 3000 rows failed). Header-only files and binary files are refused with a plain message.
+- **Security (second independent review):** restored backups are checked and hardened like imported workflows; imported workflows ask before typing into pages that are not the sample portal; agents no longer see example values from teaching; a sent email cannot be removed and sent again; odd access tokens get a refusal instead of an error; more routes are rate limited; only declared inputs reach a run; data folders are private to you; the desktop window blocks redirects. See `docs/SECURITY_AUDIT.md`.
+- **Checks:** a new CI workflow builds installers for Windows, both Mac types and Linux on every branch and pull request, starts each packaged app twice to prove saved data survives, and verifies checksums and the bill of materials. Signing and notarization are ready to switch on when certificates are added (see `docs/RELEASE_BLOCKERS.md`).
+- **Docs:** guides for workflows and CSV, email and AI, MCP, and development; product and security audits; release verification, checklist and blockers.
+- Repository renamed to `dohoro`; links and site metadata updated; `robots.txt` added.
+- Still unsigned and not tested against real mail or AI providers, real websites, or an end-user MCP client such as a desktop assistant.
+
 ## New in 0.8.6
 
 - Documentation only: a launch checklist of the steps only the owner can do, and an up-to-date feature checklist. It also records that the legal pages still have no contact method, which the owner must add.

@@ -2,7 +2,10 @@
 
 import { use, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Panel, PanelHead, StatusChip, Btn, inputCls } from "@/components/ui";
+import { Panel, PanelHead, Btn, Notice, inputCls } from "@/components/ui";
+import Icon from "@/components/Icon";
+import Link from "next/link";
+import { call } from "@/lib/client";
 import AiHelp from "@/components/AiHelp";
 import Repeat from "@/components/Repeat";
 import type { WorkflowSpec, WorkflowStep, Locator } from "@/lib/workflow/schema";
@@ -22,10 +25,11 @@ const KIND_TONE: Record<string, string> = {
   review: "bg-amber-50 text-amber-900",
 };
 
-const SIDE_EFFECT_TONE: Record<string, string> = {
-  read: "text-emerald-800",
-  "local-write": "text-sky-800",
-  "external-write": "text-orange-900",
+/** What a step can do to the website, in words. */
+const EFFECT: Record<string, { label: string; tone: string }> = {
+  read: { label: "Only reads", tone: "text-[var(--ink-soft)]" },
+  "local-write": { label: "Saves a draft", tone: "text-indigo-800" },
+  "external-write": { label: "Changes something", tone: "font-semibold text-orange-800" },
 };
 
 export default function StudioPage({ params }: { params: Promise<{ id: string }> }) {
@@ -42,18 +46,24 @@ export default function StudioPage({ params }: { params: Promise<{ id: string }>
   const [tab, setTab] = useState<"steps" | "inputs" | "policy">("steps");
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/workflows/${id}`);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error ?? "Failed to load");
+    const data = await call<{ spec: WorkflowSpec; versions: { version: number; note: string; createdAt: string }[] }>(`/api/workflows/${id}`);
     setSpec(data.spec);
     setVersions(data.versions);
-    setSelected(data.spec.steps[0]?.id ?? null);
+    setSelected((cur) => (data.spec.steps.some((s: WorkflowStep) => s.id === cur) ? cur : (data.spec.steps[0]?.id ?? null)));
   }, [id]);
 
   useEffect(() => {
     const t = setTimeout(() => load().catch((e) => setError(e.message)), 0);
     return () => clearTimeout(t);
   }, [load]);
+
+  // Closing or reloading the tab would lose unsaved edits, so the browser asks first.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   const update = (fn: (s: WorkflowSpec) => void) => {
     if (!spec) return;
@@ -171,76 +181,98 @@ export default function StudioPage({ params }: { params: Promise<{ id: string }>
   const ambiguous = spec.steps.filter((s) => s.ambiguity && !s.ambiguity.resolved);
   const unresolvedLocators = spec.steps.filter((s) => s.locators.length === 0 && ["click", "fill", "select", "draft"].includes(s.kind));
 
+  const blockers = [
+    ...ambiguous.map((s) => ({ step: s.id, text: `“${s.label}”: ${s.ambiguity?.reason}` })),
+    ...unresolvedLocators.map((s) => ({ step: s.id, text: `“${s.label}” has no target yet. Set one before running.` })),
+  ];
+  const isReviewed = !dirty && Boolean(spec.provenance.reviewedAt);
+
   return (
-    <main className="space-y-6 pt-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+    <main className="space-y-6 pt-7">
+      <Link href="/library" className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-[var(--ink-soft)] hover:text-[var(--ink)]">
+        <Icon name="arrow" className="h-3.5 w-3.5 rotate-180" /> All workflows
+      </Link>
+      <div className="!mt-2 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1 basis-80">
+          <h1 className="sr-only">{spec.name || "Untitled workflow"}</h1>
           <input
             aria-label="Workflow name"
-            className="mt-2 w-full max-w-2xl rounded-md border border-transparent bg-transparent text-2xl font-semibold hover:border-[var(--line)] focus:border-[var(--accent)]"
+            className="-mx-2 w-full rounded-lg border border-transparent bg-transparent px-2 text-[1.75rem] font-semibold leading-tight hover:border-[var(--line-strong)] focus:border-[var(--accent)]"
             maxLength={120}
             value={spec.name}
             onChange={(e) => update((s) => { s.name = e.target.value; })}
           />
           <textarea
             aria-label="Description"
-            className="mt-1 w-full max-w-2xl resize-y rounded-md border border-transparent bg-transparent text-sm text-[var(--ink-soft)] hover:border-[var(--line)] focus:border-[var(--accent)]"
+            className="-mx-2 mt-1 w-full resize-y rounded-lg border border-transparent bg-transparent px-2 py-1 text-[0.9375rem] text-[var(--ink-soft)] hover:border-[var(--line-strong)] focus:border-[var(--accent)]"
             rows={2}
             maxLength={500}
             value={spec.description}
             onChange={(e) => update((s) => { s.description = e.target.value; })}
           />
-          <div className="mt-3 flex flex-wrap gap-2 text-xs">
-            <span className="rounded-full bg-white px-2.5 py-1 font-semibold">{spec.steps.filter((s) => !s.excluded).length} active steps</span>
-            <span className="rounded-full bg-white px-2.5 py-1 font-semibold">{spec.inputs.length} parameters</span>
-            <span className="rounded-full bg-white px-2.5 py-1 font-semibold">Origins: {spec.allowedOrigins.map((o) => new URL(o).host + new URL(o).pathname).join(", ")}</span>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Btn onClick={save} disabled={!dirty || busy}>{dirty ? "Save as new version" : "Saved"}</Btn>
-          <Btn onClick={duplicate} variant="ghost">Duplicate</Btn>
-          <Btn href={`/runs/new?workflowId=${id}`} variant="primary">Run</Btn>
+          <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] text-[var(--ink-soft)]">
+            <span>{spec.steps.filter((s) => !s.excluded).length} active steps</span>
+            <span>{spec.inputs.length} parameters</span>
+            <span className="break-all">Works on {spec.allowedOrigins.map((o) => new URL(o).host).join(", ")}</span>
+          </p>
         </div>
       </div>
 
-      {(message || error) && (
-        <p className={`rounded-md border px-4 py-3 text-sm ${error ? "border-red-300 bg-red-50 text-red-800" : "border-emerald-300 bg-emerald-50 text-emerald-800"}`}>
-          {error || message}
-        </p>
-      )}
+      <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 border-b border-[var(--line)] bg-[var(--bg)] px-1 py-3">
+        <span role="status" className={`mr-auto text-sm ${dirty ? "font-semibold text-amber-800" : "text-[var(--ink-soft)]"}`}>
+          {dirty ? "Unsaved changes" : "All changes saved"}
+        </span>
+        <Btn onClick={duplicate} variant="ghost">Duplicate</Btn>
+        <Btn onClick={save} disabled={!dirty || busy}>{dirty ? "Save as new version" : "Saved"}</Btn>
+        <Btn onClick={() => router.push(`/runs/new?workflowId=${id}`)} variant="ghost" disabled={dirty} title={dirty ? "Save your changes first" : "Set up a run or a test on one record"}>
+          <Icon name="play" />
+          Run
+        </Btn>
+      </div>
 
-      <AiHelp workflowId={id} onUse={(name, description) => update((s) => { s.name = name; s.description = description; })} />
+      {error && <Notice tone="bad">{error}</Notice>}
+      {message && !error && <Notice tone="ok">{message}</Notice>}
 
-      <Repeat workflowId={id} inputs={spec.inputs} />
-
-      {(ambiguous.length > 0 || unresolvedLocators.length > 0) && (
-        <div className="rounded-md border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          <p className="font-medium">Needs review before execution</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
-            {ambiguous.map((s) => (
-              <li key={s.id}>
-                Step “{s.label}”: {s.ambiguity?.reason}
+      <Panel>
+        <PanelHead title={blockers.length ? "Fix before running" : isReviewed ? "Ready to run" : "Check before running"} note="Parameters were guessed from one example. Confirm they match what you want to change each time." />
+        <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+          <ul className="min-w-0 space-y-1.5 text-sm">
+            {blockers.map((b) => (
+              <li key={b.step + b.text} className="flex gap-2 text-amber-900">
+                <Icon name="alert" className="mt-0.5 h-4 w-4" />
+                <button type="button" className="text-left underline" onClick={() => { setTab("steps"); setSelected(b.step); }}>{b.text}</button>
               </li>
             ))}
-            {unresolvedLocators.map((s) => (
-              <li key={s.id}>
-                Step “{s.label}” has no locator candidate — configure a target before running.
-              </li>
-            ))}
+            {!blockers.length && <li className="flex gap-2"><Icon name="check" className="mt-0.5 h-4 w-4 text-emerald-700" />Every step has a target.</li>}
+            <li className="flex gap-2">
+              <Icon name={dirty ? "alert" : "check"} className={`mt-0.5 h-4 w-4 ${dirty ? "text-amber-700" : "text-emerald-700"}`} />
+              {dirty ? "Save your changes first." : "Saved."}
+            </li>
           </ul>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
+              I have reviewed the inferred mappings
+            </label>
+            <Btn onClick={confirmAndContinue} disabled={!reviewed || dirty || blockers.length > 0} title={dirty ? "Save your changes first" : undefined}>
+              Continue to run setup
+            </Btn>
+          </div>
         </div>
-      )}
+      </Panel>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
         <div className="space-y-4">
-          <div className="flex gap-1 rounded-md border border-[var(--line)] bg-white p-1">
+          <div className="flex gap-1 rounded-lg bg-[var(--bg-sunken)] p-1">
             {(["steps", "inputs", "policy"] as const).map((t) => (
               <button
                 key={t}
                 onClick={() => setTab(t)}
-                className={`flex-1 rounded-md px-3 py-2 text-sm font-semibold capitalize transition ${tab === t ? "bg-[var(--accent)] text-white" : "text-[var(--ink-soft)] hover:text-[var(--ink)]"}`}
+                type="button"
+                aria-pressed={tab === t}
+                className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium ${tab === t ? "bg-[var(--bg-raised)] text-[var(--ink)] shadow-sm" : "text-[var(--ink-soft)] hover:text-[var(--ink)]"}`}
               >
-                {t === "steps" ? "Steps" : t === "inputs" ? "Parameters" : "Policy"}
+                {t === "steps" ? "Steps" : t === "inputs" ? "Parameters" : "Safety rules"}
               </button>
             ))}
           </div>
@@ -254,16 +286,18 @@ export default function StudioPage({ params }: { params: Promise<{ id: string }>
                     <span className={`rounded px-2 py-0.5 text-[10px] font-medium ${KIND_TONE[s.kind] ?? "bg-stone-100 text-stone-700"}`}>
                       {s.kind}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-sm font-semibold">{s.label}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-sm font-semibold">{s.label}</span>
+                      <span className={`block text-xs ${EFFECT[s.sideEffect]?.tone}`}>{EFFECT[s.sideEffect]?.label ?? s.sideEffect}{s.approval ? " · asks you first" : ""}</span>
+                    </span>
                     {s.ambiguity && !s.ambiguity.resolved && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">ambiguous</span>}
                     {s.excluded && <span className="rounded bg-stone-200 px-1.5 py-0.5 text-[10px] font-medium text-stone-600">excluded</span>}
-                    <span className={`text-[10px] font-medium ${SIDE_EFFECT_TONE[s.sideEffect]}`}>{s.sideEffect}</span>
                   </button>
                   <span className="flex items-center gap-1 pr-2">
-                    <button type="button" onClick={() => move(i, -1)} aria-label={`Move step ${i + 1} up`} className="rounded px-1.5 py-0.5 text-xs hover:bg-stone-100" title="Move up">
+                    <button type="button" onClick={() => move(i, -1)} aria-label={`Move step ${i + 1} up`} disabled={i === 0} className="h-8 w-8 rounded-md text-sm hover:bg-[var(--bg-sunken)] disabled:opacity-30" title="Move up">
                       ↑
                     </button>
-                    <button type="button" onClick={() => move(i, 1)} aria-label={`Move step ${i + 1} down`} className="rounded px-1.5 py-0.5 text-xs hover:bg-stone-100" title="Move down">
+                    <button type="button" onClick={() => move(i, 1)} aria-label={`Move step ${i + 1} down`} disabled={i === spec.steps.length - 1} className="h-8 w-8 rounded-md text-sm hover:bg-[var(--bg-sunken)] disabled:opacity-30" title="Move down">
                       ↓
                     </button>
                   </span>
@@ -403,12 +437,12 @@ export default function StudioPage({ params }: { params: Promise<{ id: string }>
         </div>
 
         {/* Step configuration & evidence */}
-        <aside className="lg:sticky lg:top-20 lg:self-start">
+        <aside className="lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto">
           {step ? (
             <Panel>
               <PanelHead
-                title={`Configure step ${step.id}`}
-                right={<StatusChip status={step.excluded ? "skipped" : "pending"} />}
+                title={`Step ${spec.steps.indexOf(step) + 1} settings`}
+                note={step.excluded ? "Excluded: this step is not run." : EFFECT[step.sideEffect]?.label}
               />
               <div className="space-y-4 p-5">
                 <label className="block">
@@ -421,6 +455,44 @@ export default function StudioPage({ params }: { params: Promise<{ id: string }>
                   <p className="mt-1 rounded border border-[var(--line)] bg-white px-3 py-2 text-sm font-semibold">{step.kind}</p>
                 </div>
 
+                {(step.kind === "click" || step.kind === "press" || step.kind === "drag") && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={step.approval}
+                      onChange={(e) =>
+                        patchStep(step.id, (s) => {
+                          const on = e.target.checked;
+                          s.approval = on;
+                          s.sideEffect = on ? "external-write" : "read";
+                          s.retries = { ...s.retries, max: on ? 0 : 1, classify: on ? "external-write" : "read" };
+                        })
+                      }
+                    />
+                    Ask me before this step. Turn off only if it changes nothing.
+                  </label>
+                )}
+
+                <div>
+                  <p className="text-xs font-medium text-[var(--ink-soft)]">Expected observable result</p>
+                  <div className="mt-1 flex gap-2">
+                    <select
+                      aria-label="Kind of expected result"
+                      className={`${inputCls} w-32`}
+                      value={step.expected.kind}
+                      onChange={(e) => patchStep(step.id, (s) => { s.expected.kind = e.target.value as "none"; })}
+                    >
+                      {["none", "url-contains", "visible-text", "element-count", "value"].map((k) => (
+                        <option key={k} value={k}>{k}</option>
+                      ))}
+                    </select>
+                    <input className={inputCls} value={step.expected.value} placeholder="expected value" onChange={(e) => patchStep(step.id, (s) => { s.expected.value = e.target.value; })} />
+                  </div>
+                </div>
+
+                <details className="rounded-lg border border-[var(--line)]" open={step.locators.length === 0}>
+                  <summary className="px-3 py-2 text-sm font-medium">Advanced: target, timing and checks</summary>
+                  <div className="space-y-4 border-t border-[var(--line)] p-3">
                 <div>
                   <p className="text-xs font-medium text-[var(--ink-soft)]">Target locators (tried by weight)</p>
                   <ul className="mt-1 space-y-1.5">
@@ -482,40 +554,8 @@ export default function StudioPage({ params }: { params: Promise<{ id: string }>
                   </label>
                 </div>
 
-                {(step.kind === "click" || step.kind === "press" || step.kind === "drag") && (
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={step.approval}
-                      onChange={(e) =>
-                        patchStep(step.id, (s) => {
-                          const on = e.target.checked;
-                          s.approval = on;
-                          s.sideEffect = on ? "external-write" : "read";
-                          s.retries = { ...s.retries, max: on ? 0 : 1, classify: on ? "external-write" : "read" };
-                        })
-                      }
-                    />
-                    Ask me before this step. Turn off only if it changes nothing.
-                  </label>
-                )}
-
-                <div>
-                  <p className="text-xs font-medium text-[var(--ink-soft)]">Expected observable result</p>
-                  <div className="mt-1 flex gap-2">
-                    <select
-                      aria-label="Kind of expected result"
-                      className={`${inputCls} w-32`}
-                      value={step.expected.kind}
-                      onChange={(e) => patchStep(step.id, (s) => { s.expected.kind = e.target.value as "none"; })}
-                    >
-                      {["none", "url-contains", "visible-text", "element-count", "value"].map((k) => (
-                        <option key={k} value={k}>{k}</option>
-                      ))}
-                    </select>
-                    <input className={inputCls} value={step.expected.value} placeholder="expected value" onChange={(e) => patchStep(step.id, (s) => { s.expected.value = e.target.value; })} />
                   </div>
-                </div>
+                </details>
 
                 {step.evidence && (
                   <div className="rounded border border-[var(--line)] bg-stone-50 p-3">
@@ -569,27 +609,14 @@ export default function StudioPage({ params }: { params: Promise<{ id: string }>
         </aside>
       </div>
 
-      {/* Review gate */}
-      <Panel>
-        <div className="flex flex-wrap items-center justify-between gap-4 p-5">
-          <div className="max-w-2xl">
-            <p className="text-sm font-medium">Inferred parameter mappings must be reviewed before execution</p>
-            <p className="mt-1 text-xs text-[var(--ink-soft)]">
-              Parameters were inferred from one example. Confirm they match the columns you intend to drive them from — a single demonstration
-              does not reveal every business rule.
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} className="h-4 w-4 accent-[var(--accent)]" />
-              I have reviewed the inferred mappings
-            </label>
-            <Btn onClick={confirmAndContinue} disabled={!reviewed || dirty} variant="primary" title={dirty ? "Save your changes first" : undefined}>
-              Continue to run setup
-            </Btn>
-          </div>
+      <section aria-labelledby="extras" className="space-y-4">
+        <h2 id="extras" className="text-lg font-semibold">Optional</h2>
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <Repeat workflowId={id} inputs={spec.inputs} />
+          <AiHelp workflowId={id} onUse={(name, description) => update((s) => { s.name = name; s.description = description; })} />
         </div>
-      </Panel>
+      </section>
+
     </main>
   );
 }

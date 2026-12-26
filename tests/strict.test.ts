@@ -1,7 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { mkdtempSync } from "node:fs";
+import { chmodSync, mkdtempSync, statSync } from "node:fs";
+import { createHmac } from "node:crypto";
+import { accessToken, runnerValue, sessionCookie, sessionValue, tokenFile } from "../src/lib/access";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
@@ -121,6 +123,22 @@ describe("saved passwords", () => {
     assert.equal(readSettings().smtp?.password, "");
     assert.equal(publicSettings().smtp?.hasPassword, false);
     delete process.env.DONEONCE_KEY;
+  });
+
+  it("a damaged settings file turns sending off until you confirm", async () => {
+    const { writeFileSync, existsSync } = await import("node:fs");
+    const { settingsDamaged, acknowledgeDamaged } = await import("../src/lib/settings");
+    const { sendApproved } = await import("../src/lib/email/outbox");
+    const dir = mkdtempSync(join(tmpdir(), "dmg-"));
+    process.env.DONEONCE_DATA = dir;
+    writeFileSync(join(dir, "settings.json"), '{"doNotEmail": ["a@example.com"');
+    assert.deepEqual(readSettings(), {}, "starts clean");
+    assert.equal(settingsDamaged(), true);
+    assert.equal(publicSettings().damaged, true);
+    await assert.rejects(sendApproved(), /damaged/);
+    assert.ok(existsSync(join(dir, "settings.json.damaged")), "the damaged file is kept");
+    acknowledgeDamaged();
+    assert.equal(settingsDamaged(), false);
   });
 
   it("are not wiped by an unrelated save while the key is missing or wrong", () => {
@@ -269,5 +287,86 @@ describe("website sign-ins on disk", () => {
     const cookies = await again.cookies("http://example.test/");
     assert.equal(cookies.find((c) => c.name === "sid")?.value, "VERY-SECRET-SESSION");
     await closeProfile("test");
+  });
+});
+
+// The same rule without the desktop app: run from source, other accounts on the computer can reach the port.
+describe("access when run from source", () => {
+  const BASE = "http://127.0.0.1:3000";
+  const ask = (path: string, headers: Record<string, string> = {}, method = "GET") => {
+    delete process.env.DONEONCE_STRICT;
+    process.env.DONEONCE_TOKEN = "source-token";
+    return proxy(new NextRequest(`${BASE}${path}`, { method, headers: { host: "127.0.0.1:3000", ...headers } }));
+  };
+  const cookie = () => ({ cookie: `${sessionCookie("3000")}=${sessionValue()}` });
+
+  it("refuses to read or write without the key, whatever Origin is claimed", () => {
+    for (const path of ["/api/settings", "/api/backup", "/api/runs", "/api/mcp", "/portal/mailbox"]) assert.equal(ask(path).status, 401, path);
+    for (const path of ["/api/settings", "/api/email", "/api/erase", "/api/backup", "/api/runs"]) {
+      assert.equal(ask(path, { origin: BASE }, "POST").status, 401, path);
+    }
+    assert.equal(ask("/", { accept: "text/html" }).status, 401);
+    assert.equal(ask("/api/settings", { authorization: "Bearer source-token" }).status, 200);
+  });
+
+  it("signs a browser in from the link and takes the key out of the address", () => {
+    const wrong = ask("/runs?key=nope", { accept: "text/html" });
+    assert.equal(wrong.status, 401);
+    assert.equal(wrong.headers.get("set-cookie"), null);
+    const right = ask("/runs?key=source-token&x=1");
+    assert.equal(right.status, 303);
+    assert.equal(right.headers.get("location"), `${BASE}/runs?x=1`);
+    const set = right.headers.get("set-cookie")!;
+    assert.match(set, /HttpOnly/i);
+    assert.match(set, /SameSite=strict/i);
+    assert.ok(!set.includes("source-token"), "the browser does not hold the token itself");
+    assert.equal(ask("/api/settings?key=source-token").status, 401, "the key in an address opens no API");
+  });
+
+  it("accepts the signed-in browser from its own pages only", () => {
+    assert.equal(ask("/api/settings", cookie()).status, 200);
+    assert.equal(ask("/api/email", { ...cookie(), origin: BASE }, "POST").status, 200);
+    assert.equal(ask("/api/email", { ...cookie(), origin: "http://127.0.0.1:9999" }, "POST").status, 403);
+    assert.equal(ask("/api/settings", { cookie: `${sessionCookie("3000")}=wrong` }).status, 401);
+    assert.equal(ask("/api/settings", { authorization: `Bearer ${sessionValue()}` }).status, 401, "a cookie value is not a token");
+  });
+
+  it("gives the automation browser the sample portal and nothing else", () => {
+    const runner = { "x-doneonce-runner": runnerValue() };
+    assert.equal(ask("/portal", runner).status, 200);
+    assert.equal(ask("/portal", { "x-doneonce-runner": "1" }).status, 401);
+    assert.equal(ask("/api/settings", runner).status, 403);
+    assert.equal(ask("/api/settings", { authorization: `Bearer ${runnerValue()}` }).status, 401);
+  });
+
+  it("does not let strangers use up the owner's limits", () => {
+    for (let i = 0; i < 80; i++) assert.equal(ask("/api/erase", { origin: BASE }, "POST").status, 401);
+    assert.equal(ask("/api/erase", cookie(), "POST").status, 200);
+    for (let i = 0; i < 40; i++) ask("/api/erase", cookie(), "POST");
+    assert.equal(ask("/api/erase", cookie(), "POST").status, 429);
+  });
+
+  it("does not let the health check be used to work out a session", async () => {
+    process.env.DONEONCE_TOKEN = "source-token";
+    for (const purpose of ["session", "runner"]) {
+      const proof = createHmac("sha256", "source-token").update(purpose).digest("hex");
+      assert.ok(proof !== sessionValue() && proof !== runnerValue());
+    }
+  });
+});
+
+describe("the key file", () => {
+  it("is made once and only its owner can read it", () => {
+    delete process.env.DONEONCE_TOKEN;
+    process.env.DONEONCE_DATA = mkdtempSync(join(tmpdir(), "key-"));
+    chmodSync(process.env.DONEONCE_DATA, 0o755);
+    const key = accessToken();
+    assert.match(key, /^[0-9a-f]{48}$/);
+    assert.equal(accessToken(), key);
+    assert.equal(readFileSync(tokenFile(), "utf8"), key);
+    if (process.platform !== "win32") {
+      assert.equal(statSync(tokenFile()).mode & 0o777, 0o600);
+      assert.equal(statSync(process.env.DONEONCE_DATA).mode & 0o777, 0o700);
+    }
   });
 });

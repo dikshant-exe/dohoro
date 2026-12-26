@@ -153,6 +153,71 @@ describe("screens", () => {
     await expect(page.getByText(first.label ?? first.id, { exact: false })).toBeVisible();
   });
 
+  it("choosing the Outlook server says it will not work for Outlook.com addresses", async () => {
+    await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
+    const warning = page.getByText(/Outlook\.com, Hotmail and Live addresses will not work/);
+    await expect(warning).toHaveCount(0);
+    await page.getByRole("button", { name: "Outlook", exact: true }).click();
+    await expect(warning).toBeVisible();
+    await page.getByRole("button", { name: "Gmail", exact: true }).click();
+    await expect(warning).toHaveCount(0);
+  });
+
+  it("on a small screen the menu opens, goes somewhere and closes itself", async () => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(BASE + "/");
+    const settings = page.getByRole("link", { name: "Settings", exact: true });
+    assert.equal(await settings.isVisible(), false);
+    await page.getByRole("button", { name: /^Menu/ }).click();
+    await settings.click();
+    await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+    const history = page.getByRole("link", { name: "History", exact: true });
+    await poll(async () => !(await history.isVisible()), "the menu closed");
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+    assert.equal(await history.isVisible(), false, "the menu stays closed on the way back");
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
+  it("an edit on the review screen keeps the attachment on screen", async () => {
+    const input = { recipient: "hello@blueridge.example", subject: "Screen edit", message: "Before", attachment: "INV-1042" };
+    const pkg = JSON.parse(readFileSync("examples/invoice-email.dohoro.json", "utf8").replaceAll(/http:\/\/(127\.0\.0\.1|localhost):\d+/g, BASE));
+    const made = await (await fetch(`${BASE}/api/workflows`, { method: "POST", headers: auth, body: JSON.stringify(pkg) })).json();
+    const id = made.workflowIds[0];
+    await fetch(`${BASE}/api/workflows/${id}/actions`, { method: "POST", headers: auth, body: JSON.stringify({ action: "confirm-review" }) });
+    await fetch(`${BASE}/api/runs`, { method: "POST", headers: auth, body: JSON.stringify({ workflowId: id, mode: "single", input }) });
+    let item: { id: string; payload: { subject?: string } } | undefined;
+    for (let i = 0; i < 120 && !item; i++) {
+      const inbox = await (await fetch(`${BASE}/api/inbox`, { headers: auth })).json();
+      item = inbox.reviews.find((r: { payload: { subject?: string } }) => r.payload.subject === input.subject);
+      if (!item) await new Promise((r) => setTimeout(r, 500));
+    }
+    assert.ok(item, "a draft was prepared");
+    await page.goto(`${BASE}/inbox?item=${item.id}`);
+    await page.getByLabel("Body").fill("After");
+    await page.getByRole("button", { name: "Save edits" }).click();
+    await expect(page.getByText("Edited. Any previous approval")).toBeVisible();
+    await expect(page.getByRole("article")).toContainText("INV-1042.pdf");
+    await page.getByRole("button", { name: "Approve this exact content" }).click();
+    await expect(page.getByRole("button", { name: "Deliver (simulation)" })).toBeEnabled();
+  });
+
+  it("a paused run offers a replacement target and continues when you pick it", async () => {
+    const pkg = JSON.parse(readFileSync("examples/invoice-email.dohoro.json", "utf8").replaceAll(/http:\/\/(127\.0\.0\.1|localhost):\d+/g, BASE));
+    const made = await (await fetch(`${BASE}/api/workflows`, { method: "POST", headers: auth, body: JSON.stringify(pkg) })).json();
+    const id = made.workflowIds[0];
+    await fetch(`${BASE}/api/workflows/${id}/actions`, { method: "POST", headers: auth, body: JSON.stringify({ action: "confirm-review" }) });
+    const input = { recipient: "finance@everlinemedia.example", subject: "Repair on screen", message: "Hello", attachment: "INV-1045" };
+    const { runId } = await (await fetch(`${BASE}/api/runs`, { method: "POST", headers: auth, body: JSON.stringify({ workflowId: id, mode: "single", simulate: "changed", start: true, input }) })).json();
+    await page.goto(`${BASE}/runs/${runId}`);
+    const choose = page.getByRole("button", { name: /as the target/ }).first();
+    await choose.waitFor({ timeout: 60_000 });
+    await expect(page.getByText("Could not find").first()).toBeVisible();
+    assert.equal(await page.getByText("This run hit a problem").count(), 0, "the problem is explained once");
+    await choose.click();
+    await page.getByText("nothing is delivered yet").waitFor({ timeout: 60_000 });
+  });
+
   it("the editor can add a drag step, which asks for approval by default", async () => {
     await page.goto(`${BASE}/workflows/${workflowId}`);
     await page.getByLabel("Action type").selectOption("drag");
@@ -163,5 +228,36 @@ describe("screens", () => {
     await expect(page.getByText("Drag: Card A")).toBeVisible();
     await expect(page.getByLabel(/Ask me before this step/)).toBeVisible();
     assert.equal(await page.getByLabel(/Ask me before this step/).isChecked(), true);
+  });
+
+  it("a list that cannot be loaded says so, and never claims to be empty", async () => {
+    await page.route("**/api/**", (r) => r.fulfill({ status: 500, body: "boom" }));
+    for (const [path, says] of [
+      ["/library", "Could not load your workflows"],
+      ["/runs", "Your history could not be loaded"],
+      ["/runs/new", "Could not load your workflows"],
+      ["/inbox", "Could not load the list"],
+      ["/runs/nope", "Something went wrong"],
+      ["/workflows/nope", "Something went wrong"],
+    ]) {
+      await page.goto(BASE + path);
+      await expect(page.getByText(says!).first()).toBeVisible();
+      assert.equal(await page.getByText(/No workflows yet|No runs yet|Nothing to review|Unexpected token|^Loading/).count(), 0, path);
+    }
+    await page.unroute("**/api/**");
+  });
+
+  it("a browser that has not signed in can paste the key and get in", async () => {
+    const context = await browser.newContext();
+    const fresh = await context.newPage();
+    assert.equal((await fresh.goto(BASE + "/"))!.status(), 401);
+    await fresh.getByLabel("Access key").fill("test-token");
+    await fresh.getByRole("button", { name: "Sign in" }).click();
+    await fresh.waitForURL(BASE + "/");
+    assert.notEqual(await fresh.locator("h1").first().innerText(), "Sign in to Dohoro");
+    assert.ok(!fresh.url().includes("test-token"), fresh.url());
+    await fresh.goto(BASE + "/library");
+    await expect(fresh.getByText(/workflows?$/).first()).toBeVisible();
+    await context.close();
   });
 });

@@ -16,8 +16,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
@@ -30,14 +30,38 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, macos-15-intel, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      HAS_CERT: ${{ secrets.CSC_LINK != '' || secrets.WIN_CSC_LINK != '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npm run desktop:dist
+      # Unsigned build, used whenever no signing certificate is stored in the repository's secrets.
+      - name: Build installers (unsigned)
+        if: env.HAS_CERT != 'true'
+        run: npm run desktop:dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      # Signed build. Needs the secrets listed in docs/RELEASE_BLOCKERS.md. Notarization runs only on macOS.
+      - name: Build installers (signed)
+        if: env.HAS_CERT == 'true'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ] && [ -n "$APPLE_TEAM_ID" ]; then
+            npm run desktop:dist -- -c.mac.notarize=true
+          else
+            npm run desktop:dist
+          fi
+        env:
+          # Mac certificate only on Mac runners; Windows certificate only on Windows runners.
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.CSC_KEY_PASSWORD || '' }}
+          WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       # The packaged app has to start and show its first page.
       - name: Start the packaged app
         shell: bash
@@ -51,7 +75,7 @@ jobs:
           esac
           echo "$out"
           grep -q "SMOKE Home" <<< "$out"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.os }}
           path: |
@@ -62,14 +86,16 @@ jobs:
 
   publish:
     needs: build
+    # Only the main branch may publish. A manual run from any other branch builds and stops here.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { path: files, merge-multiple: true }
       # A list of every library that ships in the app, and a checksum for every installer.
       - run: |

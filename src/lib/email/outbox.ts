@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { outbox } from "@/db/schema";
 import { parseCsv } from "@/lib/csv";
 import { userFile } from "@/lib/files";
-import { doNotEmail, limits } from "@/lib/settings";
+import { doNotEmail, limits, settingsDamaged } from "@/lib/settings";
 import { definitelyNotSent, mailSettings, transportFor } from "@/lib/email/smtp";
 
 /** Most emails in one list. Providers also cap what one account may send per day (the setting below). */
@@ -47,13 +47,22 @@ function fileBytes(name: string): Buffer {
   return readFileSync(path);
 }
 
+/** The fingerprint of an uploaded file's contents, or null if there is no such file. */
+export function attachmentHash(name: string): string | null {
+  try {
+    return createHash("sha256").update(fileBytes(name)).digest("hex");
+  } catch {
+    return null;
+  }
+}
+
 /** What an approval covers: the address, the words and the exact file. */
 export function messageHash(m: Message): string {
   const file = m.attachment ? createHash("sha256").update(fileBytes(m.attachment)).digest("hex") : null;
   return createHash("sha256").update(JSON.stringify([m.to, m.subject, m.body, m.attachment, file])).digest("hex");
 }
 
-function check(m: Message) {
+export function check(m: Message) {
   if (!EMAIL_RE.test(m.to)) throw new Error(`"${m.to}" is not one valid email address.`);
   if (!m.subject.trim() || /[\r\n]/.test(m.subject)) throw new Error("The subject must be one non-empty line.");
   if (!m.body.trim()) throw new Error("The message is empty.");
@@ -154,6 +163,9 @@ export async function dropUnsent(reviewId: string) {
 }
 
 export async function removeDraft(id: string) {
+  // A message that went, or may have gone, is kept as the record that stops a second send.
+  const [row] = await db.select().from(outbox).where(eq(outbox.id, id));
+  if (row?.reviewId && ["sent", "uncertain"].includes(row.status)) throw new Error("This message was sent or may have been sent, so it is kept to prevent a second send.");
   await db.delete(outbox).where(and(eq(outbox.id, id), ne(outbox.status, "sending")));
 }
 
@@ -171,6 +183,9 @@ export async function clearSent() {
 
 /** Send every approved email, one at a time, never twice. */
 export async function sendApproved(ids?: string[]) {
+  if (settingsDamaged()) {
+    throw new Error("Your settings file was damaged and has been reset, which also emptied your do-not-email list. Open Settings, check it, and confirm before any email is sent.");
+  }
   if (state.__doneonceSending) throw new Error("Already sending. Wait for it to finish.");
   state.__doneonceSending = true;
   state.__doneonceStop = false;

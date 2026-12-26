@@ -1,0 +1,198 @@
+# Checks a branch or pull request: tests, installers for every platform, start-up and
+# restart checks, and file integrity. It never publishes anything.
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches-ignore: [main, "dependabot/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:all
+      - run: npm audit --omit=dev
+
+  # The same journeys, with the Chrome and Edge people actually have instead of the bundled Chromium.
+  browsers:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, browser: chrome }
+          - { os: windows-latest, browser: chrome }
+          - { os: windows-latest, browser: msedge }
+          - { os: macos-15-intel, browser: chrome }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # The test's own window is Chromium; Dohoro drives the branded browser.
+      - run: npx playwright install chromium
+      - run: npm run test:all
+        env:
+          DONEONCE_TEST_BROWSER: ${{ matrix.browser }}
+          DONEONCE_TEST_FILES: e2e,approvals,repair
+
+  # Restore, erase, restart and recovery touch files and processes, which behave differently on
+  # Windows and macOS. The full suite runs on Linux above.
+  platforms:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm test
+      - run: npm run test:all
+        env:
+          DONEONCE_TEST_FILES: schedule,email,recovery,fuzz
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, macos-15-intel, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      HAS_CERT: ${{ secrets.CSC_LINK != '' || secrets.WIN_CSC_LINK != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # Unsigned build, used whenever no signing certificate is stored in the repository's secrets.
+      - name: Build installers (unsigned)
+        if: env.HAS_CERT != 'true'
+        run: npm run desktop:dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      # Signed build. Needs the secrets listed in docs/RELEASE_BLOCKERS.md. Notarization runs only on macOS.
+      - name: Build installers (signed)
+        if: env.HAS_CERT == 'true'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ] && [ -n "$APPLE_TEAM_ID" ]; then
+            npm run desktop:dist -- -c.mac.notarize=true
+          else
+            npm run desktop:dist
+          fi
+        env:
+          # Mac certificate only on Mac runners; Windows certificate only on Windows runners.
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.CSC_KEY_PASSWORD || '' }}
+          WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      # The packaged app must have its risky Electron switches turned off.
+      - name: Check Electron fuses
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) app=$(ls -d release/win-unpacked/Dohoro.exe) ;;
+            macOS) app=$(ls -d release/mac*/Dohoro.app | head -1) ;;
+            Linux) app=$(ls -d release/linux-unpacked/dohoro) ;;
+          esac
+          out=$(npx --yes @electron/fuses@1 read --app "$app")
+          echo "$out"
+          grep -E "RunAsNode is Disabled" <<< "$out"
+          grep -E "EnableNodeOptionsEnvironmentVariable is Disabled" <<< "$out"
+          grep -E "EnableNodeCliInspectArguments is Disabled" <<< "$out"
+          grep -E "OnlyLoadAppFromAsar is Enabled" <<< "$out"
+      # Start the packaged app twice. The second start must find what the first one saved.
+      - name: Start the packaged app, close it, start it again
+        shell: bash
+        env:
+          DONEONCE_SMOKE: "1"
+        run: |
+          launch() {
+            case "$RUNNER_OS" in
+              Windows) timeout 120 release/win-unpacked/Dohoro.exe 2>&1 | cat ;;
+              macOS) release/mac*/Dohoro.app/Contents/MacOS/Dohoro 2>&1 ;;
+              Linux) timeout 120 xvfb-run -a release/linux-unpacked/dohoro --no-sandbox 2>&1 ;;
+            esac
+          }
+          [ "$RUNNER_OS" = Linux ] && sudo apt-get install -y xvfb >/dev/null
+          case "$RUNNER_OS" in
+            Windows) base="$APPDATA" ;;
+            macOS) base="$HOME/Library/Application Support" ;;
+            Linux) base="$HOME/.config" ;;
+          esac
+          first=$(launch); echo "$first"; grep -q "SMOKE Home" <<< "$first"
+          grep -q "SMOKE unsigned 401" <<< "$first"
+          token1=$(find "$base" -name token.txt -path "*ohoro*" | head -1)
+          db=$(find "$base" -name doneonce.db -path "*ohoro*" | head -1)
+          echo "token file: $token1"; echo "database: $db"
+          [ -n "$token1" ] && [ -n "$db" ] || { echo "The first start saved no token or database"; exit 1; }
+          sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+          sum1=$(sum "$token1")
+          second=$(launch); echo "$second"; grep -q "SMOKE Home" <<< "$second"
+          sum2=$(sum "$token1")
+          [ "$sum1" = "$sum2" ] || { echo "The access token changed between starts"; exit 1; }
+      # A new user's first hour: empty start, a list run in the computer's own browser, backup, restore.
+      - name: Use the packaged app as a new user would
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) node scripts/packaged-journey.mjs release/win-unpacked/Dohoro.exe ;;
+            macOS) node scripts/packaged-journey.mjs "$(ls -d release/mac*/Dohoro.app | head -1)/Contents/MacOS/Dohoro" ;;
+            Linux) xvfb-run -a node scripts/packaged-journey.mjs release/linux-unpacked/dohoro ;;
+          esac
+        timeout-minutes: 10
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.os }}
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.AppImage
+          if-no-files-found: error
+          retention-days: 7
+
+  integrity:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v8
+        with: { path: files, merge-multiple: true }
+      # The same checksum and bill-of-materials steps the release uses, then checked again.
+      - run: |
+          ls -l files
+          npm sbom --sbom-format cyclonedx --omit dev --package-lock-only > files/dohoro-sbom.cdx.json
+          node -e "const s=require('./files/dohoro-sbom.cdx.json'); if(s.bomFormat!=='CycloneDX'||!s.components?.length) process.exit(1); console.log('SBOM components:', s.components.length)"
+          (cd files && sha256sum $(ls | grep -v "^SHA256SUMS.txt$") > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          # Every platform must have produced an installer of a believable size.
+          for pattern in "*.exe" "*arm64*.dmg" "*x64*.dmg" "*.AppImage"; do
+            f=$(find files -name "$pattern" | head -1)
+            [ -n "$f" ] || { echo "Missing installer: $pattern"; exit 1; }
+            [ "$(stat -c%s "$f")" -gt 50000000 ] || { echo "Installer too small: $f"; exit 1; }
+          done

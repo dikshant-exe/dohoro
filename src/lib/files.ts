@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { dataDir } from "@/lib/paths";
 
@@ -23,7 +23,14 @@ export function saveUserFile(name: string, bytes: Uint8Array) {
     const ext = extname(safe).slice(0, 20);
     safe = [...safe.slice(0, safe.length - ext.length)].slice(0, 45).join("") + ext;
   }
+  // Names that Windows cannot hold would also make a backup impossible to restore.
+  safe = safe.replace(/[. ]+$/, "");
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(safe)) safe = `_${safe}`;
   if (!safe) throw new Error("That file has no usable name.");
+  // As on Windows and macOS, a new file replaces one whose name differs only by capitals.
+  for (const other of readdirSync(dataDir("files"))) {
+    if (other !== safe && other.toLowerCase() === safe.toLowerCase()) rmSync(join(dataDir("files"), other), { force: true });
+  }
   writeFileSync(join(dataDir("files"), safe), bytes);
   return safe;
 }

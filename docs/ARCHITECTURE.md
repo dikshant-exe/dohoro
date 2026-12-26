@@ -44,6 +44,9 @@ Chrome extension ┘   (sanitised)                 (versioned)       │
 ## Security model
 
 The server listens on `127.0.0.1` and rejects other Host names. Browser writes must come
-from the app's own origin. Other clients need `DONEONCE_TOKEN`. The extension proves
+from the app's own origin. Every request except `/api/health` also needs a secret, because other
+accounts on the computer can reach the port and can send any header: the access token (`Authorization:
+Bearer`), a signed-in browser's cookie, or, for the sample portal only, the automation browser's own key.
+The token is `DONEONCE_TOKEN` or the owner-only file `access-token` (`src/lib/access.ts`). The extension proves
 pairing with a per-session code. Any program already running as you on this computer can
 read the database, the settings file and the browser profile; Dohoro does not defend against that.

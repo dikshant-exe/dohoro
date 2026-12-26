@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { createBatchItems, createRun, deleteRun, createStepRows, getRun, getSpec, listBatchItems, listReviews, listWorkflows } from "@/lib/store";
+import { createBatchItems, createRun, deleteRun, createStepRows, getRun, getSpec, listBatchItems, listReviews, listWorkflows, patchRun } from "@/lib/store";
 import { controlRun } from "@/lib/runtime/runner";
 import { jsonError, messageOf, readJson } from "@/lib/api";
 import { parseCsv, preflight } from "@/lib/csv";
 import { applyMapping, duplicateKeyFor, type MappingEntry } from "@/lib/preflight";
 import { ATTACHMENT_INDEX } from "@/lib/portal/data";
-import { validateRunInput } from "@/lib/validate";
+import { declaredOnly, validateRunInput } from "@/lib/validate";
 import { allowed, audit, recentAudit } from "@/lib/mcp-audit";
 import { limits } from "@/lib/settings";
 import { agentForToken, AGENT_PREFIX } from "@/lib/agents";
@@ -90,7 +90,8 @@ async function callTool(name: string, args: Record<string, unknown>, agentId?: s
         name: spec.name,
         description: spec.description,
         allowedOrigins: spec.allowedOrigins,
-        inputs: spec.inputs,
+        // What you typed while teaching (examples) stays on this computer, as it does in an export.
+        inputs: spec.inputs.map(({ example: _e, csvColumn: _c, help: _h, ...rest }) => rest),
         steps: spec.steps.map((s) => ({ id: s.id, kind: s.kind, label: s.label, sideEffect: s.sideEffect, excluded: s.excluded })),
         review: spec.review,
         outputs: spec.outputs,
@@ -105,6 +106,7 @@ async function callTool(name: string, args: Record<string, unknown>, agentId?: s
       if (args.csv) {
         const parsed = parseCsv(String(args.csv));
         if (parsed.errors.length) throw new Error(`CSV invalid: ${parsed.errors[0]?.message}`);
+        if (parsed.rows.length === 0) throw new Error("The file has a header but no rows to run.");
         const maxRows = limits().maxRows;
         if (parsed.rows.length > maxRows) throw new Error(`That file has ${parsed.rows.length} rows. The limit is ${maxRows} at a time.`);
         const mapping = (args.mapping ?? {}) as Record<string, MappingEntry>;
@@ -143,17 +145,26 @@ async function callTool(name: string, args: Record<string, unknown>, agentId?: s
             return { rowIndex, rowKey: eligible?.rowKey ?? "", input: eligible?.input ?? {}, status: "pending", error: null };
           }),
         );
+        if (result.eligible.length === 0) {
+          await patchRun(run.id, {
+            status: "preflight-blocked",
+            error: { code: "no-eligible-rows", message: `All ${parsed.rows.length} rows were blocked by preflight validation.`, hint: "Fix the reported row errors in the CSV, then import it again." },
+            finishedAt: new Date(),
+          });
+        }
         } catch (err) {
           await deleteRun(run.id).catch(() => {}); // no half-made run is left behind
           throw err;
         }
         return {
           runId: run.id,
-          status: "queued",
+          status: result.eligible.length ? "queued" : "preflight-blocked",
           mode: "batch",
           eligible: result.eligible.length,
           blocked: parsed.rows.length - result.eligible.length,
-          note: spec.provenance.reviewedAt
+          note: !result.eligible.length
+          ? "Every row was blocked, so there is nothing to start. See get_run_status for the reasons."
+          : spec.provenance.reviewedAt
           ? "Run is prepared only. Start it from the application; outputs still require review approval."
           : "Run is prepared only. A person must review this workflow's mappings in the application before it can start.",
         };
@@ -161,7 +172,7 @@ async function callTool(name: string, args: Record<string, unknown>, agentId?: s
 
       const issues = validateRunInput(spec, inputs);
       if (issues.length) throw new Error(`Invalid inputs: ${issues.map((i) => i.message).join(" ")}`);
-      const run = await createRun({ workflowId, workflowVersion: spec.version, mode: "single", input: inputs, source: "mcp", agentId, status: "queued" });
+      const run = await createRun({ workflowId, workflowVersion: spec.version, mode: "single", input: declaredOnly(spec, inputs), source: "mcp", agentId, status: "queued" });
       await createStepRows(run.id, spec);
       return {
         runId: run.id,
@@ -209,6 +220,8 @@ async function callTool(name: string, args: Record<string, unknown>, agentId?: s
 
 /** Recent calls by outside agents. Needs the same access as the rest of the app. */
 export async function GET(req: Request) {
+  // An MCP client asking for a server-to-client stream: this server has none, and the protocol says to answer 405.
+  if (req.headers.get("accept")?.includes("text/event-stream")) return new Response(null, { status: 405, headers: { Allow: "POST" } });
   if (req.headers.get("authorization")?.startsWith(`Bearer ${AGENT_PREFIX}`)) return jsonError("Agents cannot read the activity log.", 403);
   return NextResponse.json({ recent: recentAudit() });
 }
@@ -227,15 +240,17 @@ export async function POST(req: Request) {
   } catch {
     return jsonError("Invalid JSON-RPC payload", 400);
   }
+  // A notification has no id and gets no reply.
+  if (rpc.id === undefined && rpc.method?.startsWith("notifications/")) return new Response(null, { status: 202 });
   const id = rpc.id ?? null;
   const respond = (result: unknown) => NextResponse.json({ jsonrpc: "2.0", id, result });
   const fail = (code: number, message: string) => NextResponse.json({ jsonrpc: "2.0", id, error: { code, message } });
 
   try {
     if (rpc.method === "initialize") {
-      return respond({ protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "doneonce", version: "0.8.6" } });
+      return respond({ protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "dohoro", version: "0.9.0" } });
     }
-    if (rpc.method === "notifications/initialized") return respond({});
+    if (rpc.method === "ping") return respond({});
     if (rpc.method === "tools/list") return respond({ tools: TOOLS.filter((t) => allowed(t.name, agent)) });
     if (rpc.method === "tools/call") {
       const params = rpc.params ?? {};
@@ -250,7 +265,9 @@ export async function POST(req: Request) {
       try {
         const result = await callTool(name, args, agent?.id);
         audit({ tool: name, agent: who, outcome: "ok", args: argNames, target });
-        return respond({ content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result as Record<string, unknown> });
+        // The protocol requires structuredContent to be an object, so the one list is wrapped.
+        const structuredContent = Array.isArray(result) ? { workflows: result } : (result as Record<string, unknown>);
+        return respond({ content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent });
       } catch (err) {
         audit({ tool: name, agent: who, outcome: "error", args: argNames, target });
         return respond({ content: [{ type: "text", text: `Error: ${messageOf(err)}` }], isError: true });

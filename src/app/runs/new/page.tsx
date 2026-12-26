@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Panel, PanelHead, Btn, StatusChip, inputCls } from "@/components/ui";
+import { call } from "@/lib/client";
 import type { WorkflowSpec } from "@/lib/workflow/schema";
 import type { MappingEntry } from "@/lib/preflight";
 
@@ -34,7 +35,7 @@ function Setup() {
   const params = useSearchParams();
   const workflowId = params.get("workflowId");
 
-  const [workflows, setWorkflows] = useState<WfSummary[]>([]);
+  const [workflows, setWorkflows] = useState<WfSummary[] | null>(null);
   const [spec, setSpec] = useState<WorkflowSpec | null>(null);
   const [mode, setMode] = useState<"single" | "batch">("batch");
   const [single, setSingle] = useState<Record<string, string>>({});
@@ -46,7 +47,7 @@ function Setup() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    fetch("/api/workflows").then((r) => r.json()).then((d) => setWorkflows(d.workflows ?? [])).catch(() => setError("Could not load your workflows. Check that Dohoro is still running."));
+    call<{ workflows?: WfSummary[] }>("/api/workflows").then((d) => setWorkflows(d.workflows ?? [])).catch((e: Error) => setError(`Could not load your workflows. ${e.message}`));
   }, []);
 
   useEffect(() => {
@@ -137,17 +138,27 @@ function Setup() {
     URL.revokeObjectURL(a.href);
   };
 
-  if (!workflowId || !workflows.length) {
+  if (workflowId && !spec && error) {
     return (
-      <main className="space-y-6 pt-6">
+      <main className="space-y-4 pt-7">
+        <p role="alert" className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>
+        <Btn href="/runs/new" variant="ghost">Choose another workflow</Btn>
+      </main>
+    );
+  }
+
+  if (!workflowId) {
+    return (
+      <main className="space-y-6 pt-7">
         <div>
-          <h1 className="mt-2 text-2xl font-semibold">Choose a workflow</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight">Choose a workflow</h1>
         </div>
         <Panel>
           <div className="divide-y divide-[var(--line)]">
             {error && <p role="alert" className="p-5 text-sm text-red-800">{error}</p>}
-            {workflows.length === 0 && <p className="p-5 text-sm text-[var(--ink-soft)]">No workflows yet — teach a task first.</p>}
-            {workflows.map((w) => (
+            {!workflows && !error && <p className="p-5 text-sm text-[var(--ink-soft)]">Loading…</p>}
+            {workflows?.length === 0 && <p className="p-5 text-sm text-[var(--ink-soft)]">No workflows yet — teach a task first.</p>}
+            {workflows?.map((w) => (
               <a key={w.id} href={`/runs/new?workflowId=${w.id}`} className="flex items-center justify-between px-5 py-4 hover:bg-stone-50">
                 <div>
                   <p className="text-sm font-medium">{w.name}</p>
@@ -164,15 +175,15 @@ function Setup() {
   }
 
   return (
-    <main className="space-y-6 pt-6">
+    <main className="space-y-6 pt-7">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="mt-2 text-2xl font-semibold">{spec?.name ?? "…"}</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight">{spec?.name ?? "…"}</h1>
           <p className="mt-1 text-sm text-[var(--ink-soft)]">
             {spec ? `${spec.steps.filter((s) => !s.excluded).length} steps · v${spec.version} · review required: ${spec.review.required ? "yes" : "no"}` : "Loading"}
           </p>
         </div>
-        <div className="flex gap-1 rounded-md border border-[var(--line)] bg-white p-1">
+        <div className="flex gap-1 rounded-lg border border-[var(--line)] bg-white p-1">
           {(["batch", "single"] as const).map((m) => (
             <button
               key={m}
@@ -239,7 +250,7 @@ function Setup() {
               note="Parsed locally; nothing is uploaded"
               right={
                 <div className="flex flex-wrap gap-2">
-                  <label className="cursor-pointer rounded-md border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-semibold hover:bg-stone-50">
+                  <label className="cursor-pointer rounded-lg border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-semibold hover:bg-stone-50">
                     Choose file
                     <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
                   </label>
@@ -350,7 +361,7 @@ function Setup() {
 
                   {pf.eligible.length > 0 && (
                     <div className="mt-4">
-                      <div className="mt-2 overflow-x-auto rounded-md border border-[var(--line)]">
+                      <div className="mt-2 overflow-x-auto rounded-lg border border-[var(--line)]">
                         <table className="w-full text-xs">
                           <thead className="bg-stone-50 text-left text-[var(--ink-soft)]">
                             <tr>

@@ -1,0 +1,156 @@
+# Security audit
+
+Scope: the Dohoro source on branch `release/dohoro-v1` (from v0.8.6). Methods: reading the code, automated security tests, `npm audit`, an independent read-only review by a separate reviewer at 0.8.1 (12 findings, all fixed in 0.8.2 to 0.8.4 except those listed under "Open"), and a configuration review of the desktop shell in this pass. This is not a penetration test and not a third-party audit.
+
+## Controls and where they are verified
+
+| Area | Control | Test |
+|---|---|---|
+| Local service | Binds to 127.0.0.1. Requests must carry a loopback Host header. Writes must be same-origin. Every request but the health check needs the token or a signed-in session, in every mode (compared in constant time). | `strict`, `hostile` |
+| Agent access | `dhk_` keys, shown once, SHA-256 fingerprint stored, valid only for `POST /api/mcp`, per-agent scopes (read, prepare, cancel) plus global switches, per-agent run isolation, audit log without argument values, 120 requests a minute per key | `mcp`, `strict` |
+| Approval | Checked on the server, bound to a hash of the exact content and recipient, invalidated by any edit, refused after cancel, imported steps that act always ask | `safety`, `email`, `hostile` |
+| Secrets | Mail password and AI key sealed with AES-256-GCM (standard library crypto, no custom algorithm). In the desktop app the key comes from the operating system's secure store (Electron safeStorage). An unreadable secret is kept, never overwritten. | `strict` |
+| Website sign-ins | Browser profile folder is encrypted into one file while the browser is closed; the encrypted copy is read back and checked before the plain folder is removed; a half-finished unlock never replaces it. | `strict` |
+| Recording | Passwords, cookies, authorization headers never recorded; sensitive inputs masked | `unit`, `e2e` |
+| Automation browser | Cannot open Dohoro itself or any private or local address unless you allowed it (filtering proxy, see below); only allowed sites; stops if a step leaves them; checked before each step; popups kept in the same tab; downloads: dangerous types blocked, 50 MB cap | `engine`, `downloads`, `hostile` |
+| Imports and restores | Package schema validation, path traversal refused, size caps, restored databases with triggers or views refused, approvals removed so everything is reviewed again | `hostile`, `backup` |
+| Web hardening | Content-Security-Policy with a fresh nonce per request (scripts need the nonce; no inline script without it), frame-ancestors none, X-Frame-Options DENY, nosniff, no referrer | `hostile`, `a11y` |
+| Desktop shell | contextIsolation on, nodeIntegration off, sandbox on (**not always on Linux**, see Open items), webview off, no preload or IPC channels, permissions denied except copy and notifications, navigation and redirects locked to the local address, Electron fuses set (RunAsNode, NODE_OPTIONS and inspect flags off; app loads only from the packed archive) and read back from the built app on all four platforms in CI, external links open in the normal browser | Read in `electron/main.cjs`; packaged smoke test |
+| AI | Replies are data checked against a schema; redirects refused; only names sent | `unit` |
+| Logs and error text | Errors logged without secrets; audit log stores argument names only; people and API callers never see local file paths or raw database errors | `strict`, `mcp`, `safe-text` |
+
+## What is encrypted, where, and the limits
+
+- Mail password and AI key: encrypted in `settings.json`. If the vault key is missing (for example a different user account), the values cannot be read and you must enter them again; they are not destroyed by other settings changes.
+- Website sign-ins: encrypted in `browser-profile.enc` **only while the browser is closed**. While a recording or run has the browser open, the sign-in data is in a normal folder on disk. After a crash it stays there until the next start.
+- The database (workflows, runs, CSV rows, outputs) is **not encrypted**. It is protected only by your operating system's file permissions.
+- Backups are **not encrypted** and contain your run data. Treat them like the database. They hold the database and uploaded files only: no settings, mail password, AI key or website sign-ins.
+- The local service is protected by a token and loopback binding, not by encryption (plain HTTP on 127.0.0.1).
+- Exported workflow packages exclude credentials, sign-in state and run data.
+
+## Second independent review (0.9.0)
+
+A separate reviewer read the code without being told what the first review found. Result: no critical or high issues; 11 findings (2 medium, 9 low). Fixed in this release, each with a test where it can be tested:
+
+| Finding | Fix |
+|---|---|
+| Medium: an imported workflow could type your run values into a page of its own choosing with no prompt | Imported workflows that go beyond the sample portal now ask before every typing step too (`hostile.test.ts`) |
+| Medium: a restored backup skipped the import checks (unchecked specs, hostile patterns, steps without approval) | Every stored workflow in a backup is validated and hardened like an import; a backup holding an invalid workflow is refused (`backup.test.ts`) |
+| Agents could read the example values you typed while teaching, through `describe_workflow` | Examples, column names and help text are removed from agent replies, as in exports |
+| A non-ASCII token header could cause a server error | Tokens are compared as fixed-length digests (`hostile.test.ts`) |
+| Rate limits missed the inbox send routes | Added |
+| An already-sent email could be removed and sent again | Rows for sent or uncertain messages cannot be removed (`backup.test.ts`) |
+| The inbox send path skipped the address and subject checks | Same checks as the Email page |
+| Undeclared run inputs could reach steps unseen in approvals | Only declared inputs are kept |
+| Data folders were created with default permissions | Created private to the owner (mode 0700) |
+| Electron windows followed redirects | Redirects are locked to the local address like navigation |
+
+Closed in the final pass (commit 31d67d9), each with a test:
+
+| Finding | Fix | Test |
+|---|---|---|
+| A damaged `settings.json` was replaced by defaults, silently clearing the do-not-email list and limits | The file is set aside as `.damaged`; the Settings page shows a red alert and sending email is refused until you press "I have checked my settings". Sealed secrets that cannot be unlocked are kept. | `strict` |
+| Approval of an inbox email with an attachment covered the file's name, not its bytes | The file's hash is stored at approval; sending is refused (409) if the file now differs | `e2e` |
+| Electron fuses not set | RunAsNode, NODE_OPTIONS, inspect flags off, only-load-from-asar on; CI reads the fuses back from every built app | CI "Check Electron fuses" |
+| Page policy allowed inline scripts | Nonce-based policy with `strict-dynamic`; no inline-script allowance in production; no policy violations on 8 pages | `a11y` |
+| A manual run of the release workflow from a branch could publish | The publish job only runs on `main`; CI workflow has read-only rights and no release commands | `workflows` |
+
+### Closed in the third pass (0.9.0, after the second review)
+
+| Finding | Fix | Test |
+|---|---|---|
+| Restore accepted archives that expand to about 500 MB | Limits: 200 MB uploaded, 300 MB unpacked (unpacking itself is capped, so a bomb never fills memory), at most 5000 entries, 250 MB per entry, unpacked/packed ratio cap of 100 once the output is over 32 MB, duplicate and capital-only-different names refused, Windows device names, trailing dots and `:*?"<>\|` in names refused | `backup` (bomb, ratio, too many files, duplicates, odd names, lying entry size) |
+| Database and file-system errors could show local paths | `src/lib/safe-text.ts`: every API error (`jsonError`, `messageOf`), MCP error replies and stored run errors pass through it. Paths (POSIX, Windows, UNC, `file:` and the home, data and temp folders) are replaced and SQLite/OS error codes become plain sentences. The full original goes only to the local error log (secrets already redacted there). | `safe-text` |
+| A page the runner opens could reach other things on this computer or network (Dohoro itself, a router, a company intranet, cloud metadata) | Every automation browser connects only through a small password-protected filtering proxy on 127.0.0.1 (`src/lib/netguard.ts`). It allows only public addresses, except the exact scheme, host and port of a site the workflow allows (or the address you typed to teach or sign in). It resolves the name itself and connects to that exact address, so a name that answers "public" and then "private" cannot trick it. It sees redirects, frames, WebSockets and HTTPS tunnels (which stay encrypted end to end). A second request check inside the browser (`src/lib/netpolicy.ts`) covers addresses written oddly (decimal, hex, octal, short forms, IPv4-mapped IPv6, NAT64, 6to4, Teredo), `localhost` and its subdomains, `.local`, `.internal`, `.lan`, names without a dot, `ftp:` and `file:`. Service workers are blocked. | `netpolicy` (62), `netguard` (4), `netfence` (real Chromium: images, fetch, redirects, frames, WebSockets, odd spellings; plus a control run showing an unprotected browser does reach the service) |
+
+Independent re-review of the filter (fourth pass) found and fixed: an allowed website name could be rebound to this computer or a metadata address; the tunnel port was range-checked only after the lookup. Both have tests in `netguard`. Reviewed and found sound: the browser's implicit loopback bypass is disabled (`<-loopback>`), the filter resolves and connects to one address so a name cannot change between check and use, one private answer among several refuses the name, tunnels are never decrypted, the proxy password is random per browser and compared in constant time, and hop-by-hop headers are not forwarded.
+
+Found by that testing: browser-side request hooks do not see redirect hops (a page on an allowed site could redirect the browser to a private address). That is why the policy is enforced in the proxy and not only in the browser.
+
+### Still open, with reasons
+
+- The runner's network policy trusts the sites a workflow allows. An imported workflow that lists a private address as allowed can reach it after you review and approve it; the review screen shows the allowed sites.
+- Company web proxies: Dohoro's filter chains to a proxy named in `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` (plain `http://` proxies only; tested against a stand-in proxy, never a real corporate one). Windows or macOS system proxy settings, PAC/WPAD files, `https://` and SOCKS proxies are not read, so on such networks sites may not load. Through a company proxy the proxy makes the final connection: Dohoro still refuses private names and any name it can resolve to a private address, but cannot check the final address of a name only the proxy can resolve.
+- A website name you allowed is trusted to resolve to your intranet (needed for company sites). It is refused if it resolves to this computer or a metadata address, but an allowed name that rebinds to another private-network address on the allowed port would be reached.
+- Reading a page's content is still allowed for sites you allowed, by design. A page you allowed can see what you type into it.
+- A page can still reach public internet addresses (analytics, ads, any public site); only private and local destinations are blocked.
+- The first review's open items above still apply.
+
+## Fixed after the review: other accounts on the same computer
+
+Run from source (not the desktop app), the server took a write with no token if the request carried a
+matching `Origin` header, which any program can forge, and served every read, including a backup download.
+Another account on the computer could read and change the data and send email. Confirmed on a running
+server, then fixed: see the first row of the table and the tests in `tests/strict.test.ts`. The automation
+browser also held the full token in the desktop app; it now holds a key that opens only the sample portal.
+
+Remaining limits: browsers share cookies between ports on 127.0.0.1, so a hostile program that gets you to
+open its own local page could receive the session cookie; another program could take the port before Dohoro
+starts when run from source; and anything running as you can read the key file.
+
+## Release-verification pass (2026-12-26)
+
+Found by trying to break restore, erase, send and startup. Each was reproduced or read in the code, then fixed.
+
+| Finding | Effect | Fix | Test |
+|---|---|---|---|
+| Restore accepted a database from a newer version, without a migration table, or missing a table | The app could fail to open after restarting | The database is opened and migrated on a copy before the restore is accepted | `backup` |
+| A restore interrupted while being applied lost uploaded files | Data loss | Files are copied, so the restore can run again | `backup` |
+| "Erase my data" left database copies (`backup-*.db`) behind and removed the access-token file | Erased data stayed on disk | Copies are removed; the key file is kept | `schedule` |
+| Two restore uploads at once broke each other | A good backup was refused | Each upload is checked in its own folder | `backup` |
+| A second press of Send on an inbox email cancelled the first | Nothing was sent | The second request is refused | `email` |
+| Closing the desktop app while it was starting left it running | A hidden process stayed | Startup stops when the app is quitting | packaged journey |
+| Long list runs kept growing browser memory | Slowdown on large lists | A fresh browser every 50 rows | measured, see `ACCEPTANCE.md` |
+
+Found by CI on 2026-12-26, after the first push of this pass:
+
+- **Restoring a backup failed on Windows** ("not allowed to use a file or folder"). The checked upload was renamed as a
+  folder while its database could still be held open. It is now copied into place. Restore tests had only ever run on
+  Linux; CI now also runs them, with erase, restart and recovery, on Windows and macOS.
+- While fixing it: a crafted backup whose database asks for a write-ahead log could have had its approval-removal
+  written beside the file that is kept. The journal mode is now forced back before any change (`backup`).
+
+Also tried: garbage bodies and ids on every API route (no server errors, `fuzz`); killing the server mid-run
+(`recovery`).
+
+**Signing out:** there is no sign-out button. A signed-in browser lasts 90 days. Run from source, deleting the
+`access-token` file and restarting signs out every browser and script (`recovery`). Agent keys are removed in Settings.
+
+## Dependencies
+
+- `npm audit` (everything, 847 lock entries, 80 of them shipped) and `npm audit --omit=dev`: 0 known vulnerabilities on 2026-12-26.
+- The 16 earlier findings were all in development and build tools. `mailparser` was updated; `tar`,
+  `minimatch`, `semver` and one copy of `esbuild` are held at fixed versions with `overrides` in
+  `package.json`. Each was removed once on 2026-12-25 and each removal brought a vulnerability back, so all four stay.
+  Remove one once the tool that needs it asks for a fixed version itself.
+- Platform-specific packages in the lock file: 107, the same set as on `main`. Newer major versions (TypeScript 7,
+  ESLint 10, nodemailer 11) and newer minor versions of Next, React and Playwright were not taken in this pass.
+- Licenses of shipped dependencies: MIT, Apache-2.0, ISC, BSD, 0BSD, MIT-0, plus `caniuse-lite` (CC-BY-4.0, build
+  data). The `sharp` image libraries (LGPL-3.0-or-later) are installed for building but removed from the desktop
+  package by `scripts/prepare-desktop.mjs`. **An earlier version of this page said they were already excluded; they
+  were not** (about 45 MB was shipped by the build before this fix). Checked on 2026-12-26 by listing the unpacked
+  Linux app; the Windows and macOS packages were not listed by hand.
+- A software bill of materials and checksums are published with each release.
+
+## Open items
+
+- **Windows keeps a restore check's working copy locked.** After a backup is uploaded, a temporary copy of its database
+  can stay on disk until Dohoro next starts, which removes it. If "Erase my data" meets a locked file it now says
+  so instead of claiming success; that message has no automated test. Two restore tests that replace an open database
+  are skipped on Windows; the same journey runs there across a real restart (`recovery`, packaged journey).
+- **Linux desktop sandbox.** The AppImage launcher made by electron-builder starts Dohoro with `--no-sandbox` when the
+  system does not allow unprivileged user namespaces (the default on Ubuntu 23.10 and later), and its desktop entry
+  always passes that flag. On those systems Electron's renderer sandbox is off. The window only loads Dohoro's own
+  local pages and navigation is locked, which limits the exposure. Read from the built AppImage; not observed on a
+  user's computer. 0.8.6 is built by the same tool; its launcher was not inspected. Changing it could stop the app
+  from starting there, so it is left for the owner to decide.
+- Download size cap is applied after the browser has saved the file.
+- The "stays on allowed sites" check stops steps; it does not block the network requests a page makes meanwhile.
+- Requests are rate-limited per route, but there is no lockout after repeated wrong tokens.
+- Database and backups are unencrypted (see above). Whether to add database encryption is a product decision.
+- No external penetration test; no bug bounty.
+- Sign-in data is plain on disk while the browser is open.
+
+## Reporting a problem
+
+See `SECURITY.md`. Use the repository's private security advisory form.

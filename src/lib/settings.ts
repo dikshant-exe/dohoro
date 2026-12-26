@@ -65,7 +65,9 @@ export function readSettings(): Settings {
   try {
     stored = Settings.parse(JSON.parse(readFileSync(file(), "utf8")));
   } catch {
-    renameSync(file(), `${file()}.damaged`); // keep it for you, start clean
+    // Keep the damaged file for you and start clean. The clean start has no do-not-email list and
+    // default limits, so sending stays off until you have looked at Settings and confirmed.
+    renameSync(file(), `${file()}.damaged`);
     return {};
   }
   const plain = unlock(stored);
@@ -75,9 +77,20 @@ export function readSettings(): Settings {
   return plain;
 }
 
+/** True while a damaged settings file has been set aside and you have not confirmed it yet. */
+export function settingsDamaged(): boolean {
+  return existsSync(`${file()}.damaged`);
+}
+
+/** You have looked at Settings: the do-not-email list, limits, agents and schedules are what you want. */
+export function acknowledgeDamaged() {
+  if (settingsDamaged()) renameSync(`${file()}.damaged`, `${file()}.damaged-confirmed-${Date.now()}`);
+}
+
 export function publicSettings() {
   const { smtp, ai, doNotEmail = [] } = readSettings();
   return {
+    damaged: settingsDamaged(),
     storage: vaultState(),
     signIns: profileState(dataDir("browser-profile")),
     doNotEmail,

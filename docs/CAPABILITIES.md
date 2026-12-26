@@ -19,10 +19,10 @@
 | Drag and drop | Works for standard drag and drop; tested | Added by hand in the editor, not recorded. Always asks first by default. Some custom drag libraries may not respond |
 | Stops if a click leaves the allowed sites | Works; tested | Sign-in pages on another site must be added to the workflow's allowed sites |
 | Safety limits: emails per day, rows per file | Works; tested | One number for all providers. Edit in Settings |
-| Outside agents (MCP): own key per agent, own permissions, calls logged by name | Works; tested | Keys work for the agent endpoint only. Not tried with a real MCP client program |
+| Outside agents (MCP): own key per agent, own permissions, calls logged by name | Works; tested | Keys work for the agent endpoint only. Tested with the official MCP SDK client, not with a desktop assistant |
 | Backup and restore (workflows, history, emails, uploaded files) | Works; tested | No passwords or sign-ins in a backup. Restore applies after a restart. Not tried across versions or on a real installed app |
 | Matching the portal's sample invoices to drafts | Sample portal only | |
-| Frames, new tabs, drag and drop, captchas | Not supported | |
+| Frames from other sites, working across several tabs, solving captchas | Not supported | |
 | Download, transform, template steps | Partial | In the format; the recorder does not create them |
 | Repeat a workflow daily or weekly | Works | Only while the app is open; steps that ask first still wait |
 | Erase all saved data | Works | Settings |

@@ -3,13 +3,15 @@
 Do a browser task once while Dohoro watches. Then repeat it for a whole list.
 It runs on your own computer.
 
-**[Website](https://dikshant-exe.github.io/build-doneonce-automation-app/)** · **[Download](../../releases/latest)**
+**[Website](https://dikshant-exe.github.io/dohoro/)** · **[Download](https://github.com/dikshant-exe/dohoro/releases/latest)**
 
 ![Batch run](docs/screenshots/batch-run.png)
 
+The picture shows version 0.9.0, which is not released yet. The current download is 0.8.6.
+
 ## Download
 
-Get the app from the **[Releases page](../../releases/latest)**. You also need Google Chrome or Microsoft Edge.
+Get the app from the **[Releases page](https://github.com/dikshant-exe/dohoro/releases/latest)**. You also need Google Chrome or Microsoft Edge.
 
 | Computer | File |
 | --- | --- |
@@ -37,11 +39,11 @@ Windows: **More info → Run anyway**. Mac: **System Settings → Privacy & Secu
 - **History** shows every run. Search, filter, open or delete.
 - Rename, copy, share or delete workflows. Download a CSV template for any workflow.
 - **Settings** can sign you out of every website.
-- A notification tells you when something new is waiting for approval.
+- While Dohoro is open in the background, a notification can tell you something new is waiting for approval.
 
 **Send email to a list**
 
-1. **Settings** → add your email account. Gmail, Outlook and Yahoo need an *app password*.
+1. **Settings** → add your email account. Gmail and Yahoo need an *app password*. Outlook.com, Hotmail and Live addresses do **not** work (Microsoft requires OAuth, which Dohoro does not have).
 2. **Email** → load a CSV, write one message with `{Column}` placeholders, attach files if you like.
 3. Check the drafts, approve, send. Up to 100 at a time. You can stop partway and download the results.
 
@@ -60,8 +62,8 @@ Two example packages you can import are in [`examples/`](examples).
 
 ## Limits
 
-- Websites differ. Frames, pop-up tabs, drag and drop, captchas and two-step codes during a run are not handled.
-  Test each workflow on one record before running a list.
+- Websites differ. Frames from other sites are never touched, pop-up windows are closed, captchas and two-step
+  codes are not solved, and drag and drop must be added by hand. Test each workflow on one record before running a list.
 - Some sites forbid automation in their terms. Check before you use it on them.
 - If a connection drops while sending, the email is marked **uncertain** and is never resent on its own.
 - Email was tested against a local test server, and AI against a stand-in, not against live providers.
@@ -84,6 +86,11 @@ npm run desktop     # the desktop app
 npm run build && npm start     # http://127.0.0.1:3000
 ```
 
+In the browser, Dohoro asks for an access key, so other accounts on your computer cannot use it.
+The terminal prints a sign-in link when it starts. You can also paste the key from the file
+`data/access-token` (or `access-token` in your `DONEONCE_DATA` folder). The browser stays signed in
+for 90 days. The desktop app signs itself in.
+
 ## Tests
 
 ```bash
@@ -99,7 +106,7 @@ Raise `version` in `package.json` to publish a new release instead of replacing 
 
 `POST /api/mcp` with `Authorization: Bearer <token>`.
 In the desktop app the address is `http://127.0.0.1:47821`, and **Help → Copy access token** gives the token.
-From code, set `DONEONCE_TOKEN` yourself.
+From code, use the key in `data/access-token`, or set `DONEONCE_TOKEN` yourself.
 Tools: `list_workflows`, `describe_workflow`, `prepare_run`, `get_run_status`, `get_run_outputs`, `cancel_run`.
 Preparing a run never starts it.
 

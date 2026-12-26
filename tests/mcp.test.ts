@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { chromium } from "playwright";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const BASE = "http://127.0.0.1:3100";
 const auth = { "content-type": "application/json", authorization: "Bearer test-token" };
@@ -45,7 +47,7 @@ describe("MCP and workflow packages", () => {
   });
 
   it("answers every MCP tool, and preparing never starts a run", async () => {
-    assert.equal((await rpc("initialize")).result.serverInfo.name, "doneonce");
+    assert.equal((await rpc("initialize")).result.serverInfo.name, "dohoro");
     assert.equal((await rpc("tools/list")).result.tools.length, 6);
     assert.ok((await tool("list_workflows")).content[0].text.includes(workflowId));
     assert.ok((await tool("describe_workflow", { workflowId })).structuredContent.inputs.length);
@@ -66,6 +68,7 @@ describe("MCP and workflow packages", () => {
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage();
+      await page.goto(`${BASE}/?key=test-token`);
       const count = async () => (await api("/api/workflows")).json.workflows.length;
       const before = await count();
       await page.goto(`${BASE}/library`);
@@ -106,7 +109,7 @@ describe("MCP permissions and audit log", () => {
       assert.equal(denied.isError, true);
       assert.match(denied.content[0].text, /turned off/);
       assert.equal((await tool("cancel_run", { runId: "x" })).isError, true);
-      assert.ok(Array.isArray((await tool("list_workflows")).structuredContent));
+      assert.ok(Array.isArray((await tool("list_workflows")).structuredContent.workflows));
       await scopes({ read: false, prepare: true, cancel: true });
       assert.equal((await tool("list_workflows")).isError, true, "reading can be turned off too");
     } finally {
@@ -191,7 +194,7 @@ describe("agent keys", () => {
       const r = await asAgent(reader.token, path, body);
       assert.ok([401, 403].includes(r.status), `${path} answered ${r.status}`);
     }
-    assert.equal((await asAgent(reader.token, "/api/mcp")).status, 403, "and it cannot read the activity log");
+    assert.equal((await asAgent(reader.token, "/api/mcp")).status, 401, "and it cannot read the activity log");
   });
 
   it("refuses a made-up key and one that has been removed", async () => {
@@ -207,5 +210,46 @@ describe("agent keys", () => {
     assert.ok(log.some((e) => e.agent === "Reader bot" && e.outcome === "denied"));
     assert.ok(log.some((e) => e.agent === "owner"));
     await api("/api/settings", { action: "agent-revoke", id: reader.id });
+  });
+});
+
+describe("the official MCP SDK client", () => {
+  it("connects with an agent key and can use the tools", async () => {
+    const made = await api("/api/settings", { action: "agent-create", name: "sdk client", scopes: { read: true, prepare: true, cancel: true } });
+    const statuses: string[] = [];
+    const errors: string[] = [];
+    const transport = new StreamableHTTPClientTransport(new URL(`${BASE}/api/mcp`), {
+      requestInit: { headers: { authorization: `Bearer ${made.json.token}` } },
+      fetch: async (url, init) => {
+        const res = await fetch(url, init);
+        statuses.push(`${init?.method ?? "GET"} ${res.status}`);
+        return res;
+      },
+    });
+    const client = new Client({ name: "dohoro-test", version: "1" });
+    client.onerror = (e) => errors.push(e.message);
+    try {
+      await client.connect(transport);
+      await client.ping();
+      assert.equal((await client.listTools()).tools.length, 6);
+      const listed = await client.callTool({ name: "list_workflows", arguments: {} });
+      assert.ok(!listed.isError);
+      assert.ok((listed.structuredContent as { workflows: unknown[] }).workflows.length);
+      // The client asks for a server stream after connecting; "not offered" is 405, never "not allowed".
+      await new Promise((r) => setTimeout(r, 500));
+      assert.ok(statuses.includes("POST 202"), statuses.join());
+      assert.ok(statuses.includes("GET 405"), statuses.join());
+      assert.deepEqual(errors, []);
+    } finally {
+      await client.close();
+      await api("/api/settings", { action: "agent-revoke", id: made.json.agent.id });
+    }
+  });
+
+  it("reports a list whose rows are all blocked as blocked, not as queued", async () => {
+    const workflow = (await tool("list_workflows")).structuredContent.workflows[0].id;
+    const prepared = (await tool("prepare_run", { workflowId: workflow, csv: "client,email\nX,not-an-email\n" })).structuredContent;
+    assert.equal(prepared.status, "preflight-blocked", JSON.stringify(prepared));
+    assert.equal((await tool("get_run_status", { runId: prepared.runId })).structuredContent.status, "preflight-blocked");
   });
 });

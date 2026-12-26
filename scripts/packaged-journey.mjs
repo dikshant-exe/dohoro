@@ -1,0 +1,121 @@
+/**
+ * Uses the built desktop app the way a person would on a new computer: first start, a list run in
+ * a real browser, a backup, a restore, and a second start. Run after `npm run desktop:dist`.
+ *   node scripts/packaged-journey.mjs <path to the packaged program>
+ * It uses its own empty data folder and leaves yours alone. Port 47821 must be free.
+ */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const program = process.argv[2];
+assert.ok(program && existsSync(program), `Give the path to the packaged program. Not found: ${program}`);
+const BASE = "http://127.0.0.1:47821";
+const profile = mkdtempSync(join(tmpdir(), "dohoro-journey-"));
+const data = join(profile, "data");
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const up = () => fetch(`${BASE}/api/health`).then((r) => r.ok, () => false);
+
+let app;
+let output = "";
+async function start() {
+  assert.equal(await up(), false, "port 47821 is already in use: close Dohoro first");
+  // CI runs the unpacked folder, whose sandbox helper is not set up there; as root it cannot run at all.
+  const args = [`--user-data-dir=${profile}`, ...(process.platform === "linux" && (process.getuid?.() === 0 || process.env.CI) ? ["--no-sandbox"] : [])];
+  app = spawn(program, args, { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, DONEONCE_SMOKE: "" } });
+  for (const stream of [app.stdout, app.stderr]) stream.on("data", (d) => (output = (output + d).slice(-4000)));
+  for (let i = 0; i < 300; i++) {
+    if (await up()) return readFileSync(join(profile, "token.txt"), "utf8").trim();
+    await wait(200);
+  }
+  throw new Error("The app did not start.");
+}
+async function stop() {
+  if (app && app.exitCode === null && !app.signalCode) {
+    const gone = new Promise((r) => app.once("exit", r));
+    app.kill();
+    const closed = await Promise.race([gone.then(() => true), wait(20_000).then(() => false)]);
+    if (!closed) {
+      app.kill("SIGKILL");
+      await gone;
+      throw new Error("The app did not close when asked to.");
+    }
+  }
+  // Helper processes can hold these open after the app has gone.
+  app?.stdout.destroy();
+  app?.stderr.destroy();
+  for (let i = 0; i < 100 && (await up()); i++) await wait(200);
+  assert.equal(await up(), false, "the server kept running after the app was closed");
+}
+
+let token = "";
+const api = async (path, body) => {
+  const res = await fetch(BASE + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await res.json();
+  assert.ok(res.ok, `${path}: ${res.status} ${JSON.stringify(json).slice(0, 300)}`);
+  return json;
+};
+const example = (name) => JSON.parse(readFileSync(`examples/${name}.dohoro.json`, "utf8").replaceAll(/http:\/\/(127\.0\.0\.1|localhost):\d+/g, BASE));
+const done = (step) => console.log(`ok  ${step}`);
+
+try {
+  token = await start();
+  assert.equal((await fetch(`${BASE}/api/settings`)).status, 401);
+  assert.deepEqual((await api("/api/workflows")).workflows, []);
+  done("first start: empty, and closed to anyone without the token");
+
+  await api("/api/accept", { agree: true });
+  const id = (await api("/api/workflows", example("invoice-email"))).workflowIds[0];
+  await api(`/api/workflows/${id}/actions`, { action: "confirm-review" });
+  const csv = "client_name,contact_email,invoice_number\nAurora Bakery,billing@aurorabakery.example,INV-1041\nBlue Ridge Studio,hello@blueridge.example,INV-1042\n";
+  const pre = await api("/api/preflight", { workflowId: id, csv });
+  const run = (await api("/api/runs", { workflowId: id, mode: "batch", csv, mapping: pre.mapping, start: true })).runId;
+  let state;
+  for (let i = 0; i < 600; i++) {
+    state = await api(`/api/runs/${run}`);
+    if (!["queued", "running"].includes(state.run.status)) break;
+    await wait(300);
+  }
+  assert.equal(state.run.status, "awaiting-review", JSON.stringify(state.run) + JSON.stringify(state.items));
+  assert.equal(state.reviews.length, 2);
+  done("a two-row run in a real browser left two drafts to review");
+
+  const backup = await (await fetch(`${BASE}/api/backup`, { headers: { authorization: `Bearer ${token}` } })).arrayBuffer();
+  await api("/api/workflows", example("read-client"));
+  const staged = await fetch(`${BASE}/api/backup`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: backup });
+  assert.equal(staged.status, 200, await staged.text());
+  done("backup downloaded and accepted for restore");
+
+  await stop();
+  const first = token;
+  token = await start();
+  assert.equal(token, first, "the access token must not change");
+  assert.deepEqual((await api("/api/workflows")).workflows.map((w) => w.id), [id]);
+  assert.equal((await api(`/api/runs/${run}`)).run.status, "awaiting-review");
+  assert.equal(readdirSync(data).filter((n) => n.startsWith("before-restore-")).length, 1);
+  done("second start: the restore was applied and the earlier data kept aside");
+  await stop();
+
+  // Closed the moment the server answers, while the window is still being made.
+  for (let i = 0; i < 3; i++) {
+    await start();
+    await stop();
+  }
+  done("closing while it is still starting leaves nothing running");
+} catch (err) {
+  console.error(output);
+  const log = join(profile, "server.log");
+  if (existsSync(log)) console.error(readFileSync(log, "utf8").slice(-4000));
+  throw err;
+} finally {
+  await stop().catch(() => {});
+  await wait(1000);
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+}
+

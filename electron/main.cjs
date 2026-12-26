@@ -71,6 +71,7 @@ function startServer() {
 
 async function waitForServer() {
   for (let i = 0; i < 150; i++) {
+    if (app.isQuitting) return;
     try {
       // Another program could be sitting on our port. Only a server that knows the token gets it.
       const challenge = randomBytes(16).toString("hex");
@@ -93,6 +94,10 @@ function lockDown(contents) {
     return { action: "deny" };
   });
   contents.on("will-navigate", (event, url) => {
+    if (!isOurs(url)) event.preventDefault();
+  });
+  // A redirect must not carry the window somewhere else either.
+  contents.on("will-redirect", (event, url) => {
     if (!isOurs(url)) event.preventDefault();
   });
 }
@@ -133,6 +138,8 @@ else {
     try {
       startServer();
       await waitForServer();
+      // Closed while still starting: no window to open, and nothing has gone wrong.
+      if (app.isQuitting) return;
       win = new BrowserWindow({
         width: 1280,
         height: 860,
@@ -151,9 +158,12 @@ else {
         // Used by the release build to prove the packaged app really starts.
         const title = await win.webContents.executeJavaScript("document.querySelector('h1')?.textContent");
         console.log(`SMOKE ${title}`);
+        // And that another program on this computer is turned away.
+        console.log(`SMOKE unsigned ${(await fetch(`${URL_BASE}/api/settings`)).status}`);
         app.quit();
       }
     } catch (err) {
+      if (app.isQuitting) return;
       dialog.showErrorBox("Dohoro could not start", String(err?.message ?? err));
       app.quit();
     }

@@ -26,6 +26,7 @@ test("the extension records a task, once per action, and masks nothing it should
   try {
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
     const page = context.pages()[0] ?? (await context.newPage());
+    await page.goto(`${BASE}/?key=test-token`);
     await page.goto(`${BASE}/portal`);
     await worker.evaluate(async ([server, code]) => {
       const g = globalThis as any;
@@ -50,7 +51,7 @@ test("the extension records a task, once per action, and masks nothing it should
   }
 
   await post(`/api/recordings/${rec.id}`, { action: "stop" });
-  const saved = await (await fetch(`${BASE}/api/recordings/${rec.id}`)).json();
+  const saved = await (await fetch(`${BASE}/api/recordings/${rec.id}`, { headers })).json();
   const events = saved.events as any[];
   assert.ok(events.every((e) => e.source === "extension"), "recorded by the extension only");
   assert.deepEqual(events.filter((e) => e.type === "fill").map((e) => e.value), [

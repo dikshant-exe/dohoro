@@ -7,7 +7,7 @@
     "start": "next start -H 127.0.0.1",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/unit.test.ts tests/strict.test.ts tests/backup.test.ts",
+    "test": "tsx --test tests/unit.test.ts tests/strict.test.ts tests/backup.test.ts tests/workflows.test.ts tests/safe-text.test.ts tests/netpolicy.test.ts tests/netguard.test.ts tests/docs.test.ts",
     "test:e2e": "tsx --test --test-concurrency=1 tests/e2e.test.ts",
     "test:extension": "tsx --test tests/extension.test.ts",
     "db:generate": "drizzle-kit generate",
@@ -19,15 +19,16 @@
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
-    "drizzle-orm": "0.45.2",
+    "drizzle-orm": "0.45.4",
     "next": "16.4.6",
-    "nodemailer": "^10.6.6",
+    "nodemailer": "^10.6.11",
     "playwright": "1.63.0",
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@tailwindcss/postcss": "4.3.5",
     "@types/mailparser": "^3.9.0",
     "@types/node": "22.19.15",
@@ -41,14 +42,14 @@
     "electron-builder": "^26.18.0",
     "eslint": "9.39.4",
     "eslint-config-next": "16.4.6",
-    "mailparser": "^3.15.4",
+    "mailparser": "^3.15.11",
     "postcss": "8.5.23",
     "smtp-server": "^3.21.11",
     "tailwindcss": "4.3.5",
     "tsx": "^4.23.15",
     "typescript": "5.9.3"
   },
-  "version": "0.8.6",
+  "version": "0.9.0",
   "description": "Show a browser task once, then repeat it for a whole list. Runs on your computer.",
   "author": "dikshant-exe",
   "main": "electron/main.cjs",
@@ -58,6 +59,7 @@
     "directories": {
       "output": "release"
     },
+    "icon": "assets/icon.png",
     "files": [
       "electron/**",
       "package.json",
@@ -87,6 +89,13 @@
       }
     ],
     "npmRebuild": false,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "grantFileProtocolExtraPrivileges": false,
+      "onlyLoadAppFromAsar": true
+    },
     "win": {
       "target": [
         "nsis",
@@ -113,6 +122,14 @@
       ],
       "category": "Utility",
       "artifactName": "Dohoro-${version}-linux-${arch}.${ext}"
+    }
+  },
+  "overrides": {
+    "tar": "^8.2.1",
+    "minimatch@>=7.0.0 <11.0.8": "^11.0.23",
+    "semver@>=7.0.0 <7.8.6": "^7.8.6",
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.12"
     }
   }
 }

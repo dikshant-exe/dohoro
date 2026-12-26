@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   batchItems,
@@ -239,12 +239,67 @@ export async function createBatchItems(
     error?: { code: string; message: string; hint?: string } | null;
   }[],
 ) {
-  return db.insert(batchItems).values(items.map((i) => ({ runId, ...i }))).returning();
+  // SQLite allows only so many values in one statement, so a long file goes in as several,
+  // all or nothing, and the rows come back in the order they were given.
+  const CHUNK = 250;
+  return db.transaction(async (tx) => {
+    const made: (typeof batchItems.$inferSelect)[] = [];
+    for (let at = 0; at < items.length; at += CHUNK) {
+      made.push(...(await tx.insert(batchItems).values(items.slice(at, at + CHUNK).map((i) => ({ runId, ...i }))).returning()));
+    }
+    return made;
+  });
 }
 
 export async function listBatchItems(runId: string) {
   return db.select().from(batchItems).where(eq(batchItems.runId, runId)).orderBy(batchItems.rowIndex);
 }
+
+/** The next row to run, without loading the whole list each time. */
+export async function nextBatchItem(runId: string, triedInterrupted: Set<string>) {
+  const [pending] = await db.select().from(batchItems).where(and(eq(batchItems.runId, runId), eq(batchItems.status, "pending"))).orderBy(batchItems.rowIndex).limit(1);
+  const interrupted = (await db.select().from(batchItems).where(and(eq(batchItems.runId, runId), eq(batchItems.status, "interrupted"))).orderBy(batchItems.rowIndex)).find(
+    (i) => !triedInterrupted.has(i.id),
+  );
+  if (pending && interrupted) return interrupted.rowIndex < pending.rowIndex ? interrupted : pending;
+  return pending ?? interrupted;
+}
+
+/** One row's steps. Loading a large run's whole history for each row gets slower with every row. */
+export const itemSteps = (itemId: string) => db.select().from(runSteps).where(eq(runSteps.batchItemId, itemId)).orderBy(runSteps.index);
+
+/** For a large run: the run's own steps, any that failed, and the selected row's. */
+export const stepsToShow = (runId: string, itemId: string) =>
+  db
+    .select()
+    .from(runSteps)
+    .where(and(eq(runSteps.runId, runId), or(isNull(runSteps.batchItemId), eq(runSteps.batchItemId, itemId), eq(runSteps.status, "failed"))))
+    .orderBy(runSteps.index);
+
+export const runSummaries = () => db.select({ id: runs.id, status: runs.status, workflowId: runs.workflowId }).from(runs);
+
+/** Drafts and approvals still waiting for you, ignoring cancelled runs. */
+export async function pendingReviewCount() {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(reviewItems)
+    .leftJoin(runs, eq(runs.id, reviewItems.runId))
+    .where(and(inArray(reviewItems.status, ["pending", "invalidated"]), sql`coalesce(${runs.status}, '') <> 'cancelled'`));
+  return Number(row?.n ?? 0);
+}
+
+export async function getStep(id: string) {
+  const [row] = await db.select().from(runSteps).where(eq(runSteps.id, id)).limit(1);
+  return row;
+}
+
+/** The drafts and approvals of one row, or of a single run's own steps (null). */
+export const reviewsFor = (runId: string, batchItemId: string | null) =>
+  db
+    .select()
+    .from(reviewItems)
+    .where(batchItemId ? eq(reviewItems.batchItemId, batchItemId) : and(eq(reviewItems.runId, runId), isNull(reviewItems.batchItemId)))
+    .orderBy(reviewItems.createdAt);
 
 export async function patchBatchItem(id: string, patch: Partial<typeof batchItems.$inferInsert>) {
   const [row] = await db.update(batchItems).set(patch).where(eq(batchItems.id, id)).returning();
@@ -290,20 +345,34 @@ export async function getReview(id: string) {
  * Approval binds to the exact content hash that was reviewed.
  * Editing the payload recomputes the hash and invalidates any prior approval.
  */
+/** Remembers which exact file was attached when the draft was approved. It is not part of the content hash. */
+export async function recordApprovedFile(id: string, fileHash: string | null) {
+  const row = await getReview(id);
+  if (!row) return;
+  await db.update(reviewItems).set({ payload: { ...(row.payload as Record<string, unknown>), approvedFileHash: fileHash } }).where(eq(reviewItems.id, id));
+}
+
 export async function decideReview(id: string, decision: "approve" | "reject" | "edit", payload?: Record<string, unknown>) {
   const row = await getReview(id);
   if (!row) throw new Error("Review item not found");
+  if (row.payload.sentAt) throw new Error("This email was already sent, so it can no longer change.");
+  if (decision === "reject" && row.payload.deliveredAt) throw new Error("This draft was already delivered, so there is nothing left to reject.");
   if (decision === "edit") {
     if (!payload) throw new Error("Edited payload required");
+    if (typeof payload.subject !== "string" || typeof payload.body !== "string") throw new Error("An edit needs a subject and a body.");
+    // Only the words can change. The recipient, the attachments and where the draft lives stay as prepared.
+    const next: Record<string, unknown> = { ...row.payload, subject: payload.subject, body: payload.body };
+    delete next.approvedFileHash;
+    delete next.deliveredAt; // the new words have not been delivered
     const contentHash = hashContent({
       to: row.recipient ?? null,
-      subject: payload.subject ?? null,
-      body: payload.body ?? null,
-      attachments: payload.attachments ?? null,
+      subject: next.subject ?? null,
+      body: next.body ?? null,
+      attachments: next.attachments ?? null,
     });
     const [updated] = await db
       .update(reviewItems)
-      .set({ payload, contentHash, status: "pending", approvedHash: null, decidedAt: null })
+      .set({ payload: next, contentHash, status: "pending", approvedHash: null, decidedAt: null })
       .where(eq(reviewItems.id, id))
       .returning();
     return updated!;
@@ -321,9 +390,16 @@ export async function decideReview(id: string, decision: "approve" | "reject" | 
   return updated!;
 }
 
+/** Remember that a draft left the review inbox, so it is never delivered or changed again. */
+export async function markReview(id: string, mark: { deliveredAt: string } | { sentAt: string }) {
+  const row = await getReview(id);
+  if (row) await db.update(reviewItems).set({ payload: { ...row.payload, ...mark } }).where(eq(reviewItems.id, id));
+}
+
 export async function listReviewsNeedingAction() {
   const rows = await db.select().from(reviewItems).orderBy(desc(reviewItems.createdAt));
-  return rows.filter((r) => r.status === "pending" || r.status === "invalidated");
+  const cancelled = new Set((await db.select({ id: runs.id }).from(runs).where(eq(runs.status, "cancelled"))).map((r) => r.id));
+  return rows.filter((r) => !cancelled.has(r.runId) && (r.status === "pending" || r.status === "invalidated"));
 }
 
 /* ---------------------------------------------------------------------- mailbox */
