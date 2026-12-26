@@ -10,7 +10,9 @@ const run = (cmd, env) => execSync(cmd, { stdio: "inherit", env: { ...process.en
 const only = process.env.DONEONCE_TEST_FILES?.split(",");
 run(only ? "npm run build" : "npm run typecheck && npm run lint && npm test && npm run build");
 
-const all = ["e2e", "site", "email", "mcp", "errors", "safety", "hostile", "downloads", "engine", "a11y", "ui", "schedule", "extension", "netfence", "approvals", "repair"];
+const all = ["e2e", "site", "email", "mcp", "errors", "safety", "hostile", "downloads", "engine", "a11y", "ui", "schedule", "extension", "netfence", "approvals", "repair", "recovery"];
+// These start and stop their own server.
+const ownServer = new Set(["recovery"]);
 for (const file of only ?? all) {
   const env = {
     DONEONCE_TOKEN: "test-token",
@@ -20,6 +22,10 @@ for (const file of only ?? all) {
     DONEONCE_HEADLESS: "1",
     DONEONCE_BROWSER: process.env.DONEONCE_TEST_BROWSER ?? "chromium",
   };
+  if (ownServer.has(file)) {
+    run(`npx tsx --test --test-concurrency=1 tests/${file}.test.ts`, env);
+    continue;
+  }
   const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", "3100", "-H", "127.0.0.1"], {
     stdio: "ignore",
     env: { ...process.env, ...env },
