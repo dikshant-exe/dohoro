@@ -120,6 +120,33 @@ function parse(blob: Buffer): Entry[] {
   return entries;
 }
 
+/**
+ * Removes a working copy if it can. Windows may still hold a database open for a moment after it is
+ * closed; anything left is removed at the next start.
+ */
+function discard(path: string) {
+  try {
+    rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  } catch {
+    /* removeLeftoverCopies() gets it */
+  }
+}
+
+/**
+ * The checked upload becomes the pending restore. It is copied, not renamed: Windows refuses to rename
+ * a folder while a database inside it is still held open. The database goes last and in one step,
+ * because its presence is what says a restore is waiting.
+ */
+function promote(dir: string, finalDir: string) {
+  rmSync(finalDir, { recursive: true, force: true });
+  mkdirSync(join(finalDir, "files"), { recursive: true });
+  for (const name of readdirSync(join(dir, "files"))) copyFileSync(join(dir, "files", name), join(finalDir, "files", name));
+  const half = join(finalDir, "doneonce.db.part");
+  copyFileSync(join(dir, "doneonce.db"), half);
+  renameSync(half, join(finalDir, "doneonce.db"));
+  discard(dir);
+}
+
 const NEWER = "That backup was made by a newer version of Dohoro. Update Dohoro, then restore it.";
 
 /**
@@ -141,7 +168,7 @@ async function proveUsable(dbPath: string) {
     for (const table of Object.values(schema)) if (is(table, SQLiteTable)) await upgraded.select().from(table).limit(1);
   } finally {
     client.close();
-    for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(trial + suffix, { force: true });
+    for (const suffix of ["", "-wal", "-shm", "-journal"]) discard(trial + suffix);
   }
 }
 
@@ -166,6 +193,8 @@ export async function stageRestore(blob: Buffer, ownPort = process.env.DONEONCE_
     // A real Dohoro database has tables and indexes only. Triggers and views could run code on our data.
     const extra = await client.execute("SELECT name FROM sqlite_master WHERE type IN ('trigger','view') LIMIT 1");
     if (extra.rows.length) throw new Error("unexpected");
+    // Every change below must land in the one file that is kept, never in a separate write-ahead log.
+    await client.execute("PRAGMA journal_mode = DELETE");
     await proveUsable(dbPath);
     workflows = Number((await client.execute("SELECT count(*) AS n FROM workflows")).rows[0]?.[0] ?? 0);
     // Nothing approved travels with a backup.
@@ -192,7 +221,7 @@ export async function stageRestore(blob: Buffer, ownPort = process.env.DONEONCE_
     await client.execute("UPDATE outbox SET status = 'uncertain' WHERE status = 'sending'");
   } catch (err) {
     client.close();
-    rmSync(dir, { recursive: true, force: true });
+    discard(dir);
     if ((err as Error).message === NEWER) throw err;
     throw new Error("The database inside that backup is damaged or is not from Dohoro, so it was not used.");
   }
@@ -203,7 +232,6 @@ export async function stageRestore(blob: Buffer, ownPort = process.env.DONEONCE_
     files++;
   }
   // Only now replace any earlier staged restore, so a bad upload never destroys a good one.
-  rmSync(finalDir, { recursive: true, force: true });
-  renameSync(dir, finalDir);
+  promote(dir, finalDir);
   return { workflows, files };
 }

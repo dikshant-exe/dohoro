@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { createClient } from "@libsql/client";
 
 const dir = mkdtempSync(join(tmpdir(), "backup-"));
@@ -46,6 +46,24 @@ describe("backup and restore", () => {
     client.close();
     rmSync(pendingDir(), { recursive: true, force: true });
     assert.deepEqual(got, [["practice", "pending", {}], ["sent", "approved", { sentAt: "2026-01-01" }]]);
+  });
+
+  it("strips approvals into the file it keeps, even when the backup asks for a write-ahead log", async () => {
+    const { createBackup, stageRestore } = await import("../src/lib/backup");
+    const { pendingDir } = await import("../src/lib/restore");
+    const blob = await createBackup();
+    const raw = gunzipSync(blob.subarray(5));
+    // The database is the first entry: 8 bytes of lengths, then "db". Bytes 18 and 19 of SQLite say how it journals.
+    assert.equal(raw.subarray(8, 10).toString(), "db");
+    raw[10 + 18] = 2;
+    raw[10 + 19] = 2;
+    await stageRestore(Buffer.concat([blob.subarray(0, 5), gzipSync(raw)]));
+    assert.deepEqual(readdirSync(pendingDir()).sort(), ["doneonce.db", "files"], "no separate log is left beside it");
+    const client = createClient({ url: `file:${join(pendingDir(), "doneonce.db")}` });
+    const got = (await client.execute("SELECT status FROM review_items WHERE title = 'practice'")).rows.map((r) => r[0]);
+    client.close();
+    rmSync(pendingDir(), { recursive: true, force: true });
+    assert.deepEqual(got, ["pending"]);
   });
 
   it("never makes a backup it could not restore", async () => {
