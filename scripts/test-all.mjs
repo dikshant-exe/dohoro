@@ -10,7 +10,7 @@ const run = (cmd, env) => execSync(cmd, { stdio: "inherit", env: { ...process.en
 const only = process.env.DONEONCE_TEST_FILES?.split(",");
 run(only ? "npm run build" : "npm run typecheck && npm run lint && npm test && npm run build");
 
-const all = ["e2e", "site", "email", "mcp", "errors", "safety", "hostile", "downloads", "engine", "a11y", "ui", "schedule", "extension", "netfence", "approvals", "repair", "recovery"];
+const all = ["e2e", "site", "email", "mcp", "errors", "safety", "hostile", "downloads", "engine", "a11y", "ui", "schedule", "extension", "netfence", "approvals", "repair", "recovery", "fuzz"];
 // These start and stop their own server.
 const ownServer = new Set(["recovery"]);
 for (const file of only ?? all) {
