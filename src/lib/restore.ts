@@ -13,7 +13,13 @@ export const restorePending = () => existsSync(join(pendingDir(), "doneonce.db")
 export function removeLeftoverCopies() {
   for (const name of readdirSync(dataDir())) {
     // Also an upload that was still being checked: it never became a restore.
-    if (/^backup-[0-9a-f-]+\.db$/.test(name) || /^restore-pending\.new/.test(name)) rmSync(join(dataDir(), name), { recursive: true, force: true });
+    if (/^backup-[0-9a-f-]+\.db$/.test(name) || /^restore-pending\.new/.test(name)) {
+      try {
+        rmSync(join(dataDir(), name), { recursive: true, force: true });
+      } catch (err) {
+        logError("leftover copy", err); // held by another program: never stop Dohoro opening over it
+      }
+    }
   }
 }
 

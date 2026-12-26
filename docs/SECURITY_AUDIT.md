@@ -134,6 +134,10 @@ Also tried: garbage bodies and ids on every API route (no server errors, `fuzz`)
 
 ## Open items
 
+- **Windows keeps a restore check's working copy locked.** After a backup is uploaded, a temporary copy of its database
+  can stay on disk until Dohoro next starts, which removes it. If "Erase my data" meets a locked file it now says
+  so instead of claiming success; that message has no automated test. Two restore tests that replace an open database
+  are skipped on Windows; the same journey runs there across a real restart (`recovery`, packaged journey).
 - **Linux desktop sandbox.** The AppImage launcher made by electron-builder starts Dohoro with `--no-sandbox` when the
   system does not allow unprivileged user namespaces (the default on Ubuntu 23.10 and later), and its desktop entry
   always passes that flag. On those systems Electron's renderer sandbox is off. The window only loads Dohoro's own
