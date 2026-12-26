@@ -150,6 +150,9 @@ export async function reconcileInterruptedRuns(): Promise<string[]> {
   return fixed;
 }
 
+/** Rows before the clean automation browser is replaced, to give its memory back. */
+const ROWS_PER_BROWSER = 50;
+
 /** Runs whose pause was called off while the executor was still there. */
 const resumed = new Set<string>();
 
@@ -188,13 +191,13 @@ class RunExecutor {
   constructor(private runId: string) {}
 
   /** The sample portal runs hidden in a clean browser; real sites use your saved profile. */
-  private async launch(spec: WorkflowSpec): Promise<{ page: Page; dir: string; close: () => Promise<void> }> {
+  private async launch(spec: WorkflowSpec): Promise<{ page: Page; dir: string; close: () => Promise<void>; disposable?: boolean }> {
     const dir = dataDir("runs", this.runId);
     if (spec.allowedOrigins.every(isLocalOrigin)) {
       const browser = await launchClean(spec.allowedOrigins);
       const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true, serviceWorkers: "block" });
       await fence(context, spec.allowedOrigins);
-      return { page: await context.newPage(), dir, close: () => browser.close().catch(() => {}) };
+      return { page: await context.newPage(), dir, close: () => browser.close().catch(() => {}), disposable: true };
     }
     const owner = `run ${this.runId.slice(0, 8)}`;
     const context = await openProfile(owner, spec.allowedOrigins);
@@ -237,7 +240,8 @@ class RunExecutor {
       await patchRun(this.runId, { status: "paused", error: { code: "browser-unavailable", message: err instanceof Error ? err.message : String(err), hint: "Then resume this run." } });
       return;
     }
-    const { page, dir } = session;
+    let { page } = session;
+    const { dir } = session;
     this.close = session.close;
 
     try {
@@ -252,6 +256,14 @@ class RunExecutor {
           if (this.flags.cancel || this.flags.pause) break;
           const item = await nextBatchItem(this.runId, tried);
           if (!item) break;
+          // A browser that has run many rows holds on to their memory. The clean one holds nothing
+          // you need between rows, so start a new one. (Your saved sign-ins use a different one.)
+          if (session.disposable && tried.size && tried.size % ROWS_PER_BROWSER === 0) {
+            await session.close();
+            session = await this.launch(spec);
+            page = session.page;
+            this.close = session.close;
+          }
           tried.add(item.id);
           await patchBatchItem(item.id, { status: "running" });
           if (!(await itemSteps(item.id)).length) await createStepRows(this.runId, spec, item.id);
