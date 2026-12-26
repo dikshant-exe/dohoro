@@ -39,7 +39,7 @@ The same steps apply to WIN, MAC-ARM, MAC-X64 and LINUX after the install instru
 **Install**
 - **Windows:** run `Dohoro-Setup-<version>.exe`. At the SmartScreen warning choose **More info, Run anyway**. Also try `Dohoro-Portable-<version>.exe` once.
 - **macOS:** Apple menu, About This Mac. "Apple M…" needs the `arm64` file, "Intel" needs `x64`. Open the `.dmg`, drag Dohoro to Applications, open it, then **System Settings, Privacy & Security, Open Anyway**.
-- **Linux:** `chmod +x Dohoro-*.AppImage` and run it. If nothing starts, run it from a terminal and keep the message; some systems need `libfuse2`.
+- **Linux:** `chmod +x Dohoro-*.AppImage` and run it. If nothing starts, run it from a terminal and keep the message; some systems need `libfuse2`. While it runs, also record the output of `ps -ef | grep -c -- --no-sandbox` and of `unshare -Ur true && echo allowed`: where user namespaces are not allowed, the launcher turns Electron's sandbox off (see [SECURITY_AUDIT.md](SECURITY_AUDIT.md), Open items).
 
 **Steps**
 1. Start Dohoro and press **Agree and continue**.

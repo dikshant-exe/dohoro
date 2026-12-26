@@ -30,7 +30,7 @@ Teach by recording; compile to a reviewable workflow; run on CSV (up to 5000 row
 A release-verification pass fixed restore, erase, double-send and startup-close defects (`docs/SECURITY_AUDIT.md`). Before that, three independent reviews were attempted; two returned reports and the third did not complete. Fixed and covered by tests: secrets no longer wiped by unrelated saves; restored backups validated like imports with approvals removed; imported workflows ask before acting; agents cannot read teaching examples; sent emails cannot be removed and resent; rate limits on every send path; a damaged settings file blocks email until you confirm; an attachment's hash is locked at approval; nonce-based page scripts; Electron fuses; redirect locking; restore archive limits (bomb, ratio, entry count, odd names); no local file paths in errors; private and local addresses blocked for pages in the automation browser; company proxies via `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`; only `main` can publish a release. Full table: `docs/SECURITY_AUDIT.md`. This is not a penetration test or a third-party audit.
 
 ## Latest test and CI evidence
-2026-12-26: 306 of 306 local tests, 0 audit findings, Linux package journey passed. External checks: none run.
+2026-12-26: 307 of 307 local tests, 0 audit findings, Linux package journey passed. External checks: none run.
 See `docs/ACCEPTANCE.md` for the current acceptance checklist and test results.
 Installers from CI are **unsigned**, were built on GitHub machines, and nobody has installed one by hand.
 Earlier records: `docs/V1_RELEASE_VERIFICATION.md`.

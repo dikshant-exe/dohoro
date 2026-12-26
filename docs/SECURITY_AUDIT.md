@@ -15,7 +15,7 @@ Scope: the Dohoro source on branch `release/dohoro-v1` (from v0.8.6). Methods: r
 | Automation browser | Cannot open Dohoro itself or any private or local address unless you allowed it (filtering proxy, see below); only allowed sites; stops if a step leaves them; checked before each step; popups kept in the same tab; downloads: dangerous types blocked, 50 MB cap | `engine`, `downloads`, `hostile` |
 | Imports and restores | Package schema validation, path traversal refused, size caps, restored databases with triggers or views refused, approvals removed so everything is reviewed again | `hostile`, `backup` |
 | Web hardening | Content-Security-Policy with a fresh nonce per request (scripts need the nonce; no inline script without it), frame-ancestors none, X-Frame-Options DENY, nosniff, no referrer | `hostile`, `a11y` |
-| Desktop shell | contextIsolation on, nodeIntegration off, sandbox on, webview off, no preload or IPC channels, permissions denied except copy and notifications, navigation and redirects locked to the local address, Electron fuses set (RunAsNode, NODE_OPTIONS and inspect flags off; app loads only from the packed archive) and read back from the built app on all four platforms in CI, external links open in the normal browser | Read in `electron/main.cjs`; packaged smoke test |
+| Desktop shell | contextIsolation on, nodeIntegration off, sandbox on (**not always on Linux**, see Open items), webview off, no preload or IPC channels, permissions denied except copy and notifications, navigation and redirects locked to the local address, Electron fuses set (RunAsNode, NODE_OPTIONS and inspect flags off; app loads only from the packed archive) and read back from the built app on all four platforms in CI, external links open in the normal browser | Read in `electron/main.cjs`; packaged smoke test |
 | AI | Replies are data checked against a schema; redirects refused; only names sent | `unit` |
 | Logs and error text | Errors logged without secrets; audit log stores argument names only; people and API callers never see local file paths or raw database errors | `strict`, `mcp`, `safe-text` |
 
@@ -102,6 +102,14 @@ Found by trying to break restore, erase, send and startup. Each was reproduced o
 | Closing the desktop app while it was starting left it running | A hidden process stayed | Startup stops when the app is quitting | packaged journey |
 | Long list runs kept growing browser memory | Slowdown on large lists | A fresh browser every 50 rows | measured, see `ACCEPTANCE.md` |
 
+Found by CI on 2026-12-26, after the first push of this pass:
+
+- **Restoring a backup failed on Windows** ("not allowed to use a file or folder"). The checked upload was renamed as a
+  folder while its database could still be held open. It is now copied into place. Restore tests had only ever run on
+  Linux; CI now also runs them, with erase, restart and recovery, on Windows and macOS.
+- While fixing it: a crafted backup whose database asks for a write-ahead log could have had its approval-removal
+  written beside the file that is kept. The journal mode is now forced back before any change (`backup`).
+
 Also tried: garbage bodies and ids on every API route (no server errors, `fuzz`); killing the server mid-run
 (`recovery`).
 
@@ -126,6 +134,12 @@ Also tried: garbage bodies and ids on every API route (no server errors, `fuzz`)
 
 ## Open items
 
+- **Linux desktop sandbox.** The AppImage launcher made by electron-builder starts Dohoro with `--no-sandbox` when the
+  system does not allow unprivileged user namespaces (the default on Ubuntu 23.10 and later), and its desktop entry
+  always passes that flag. On those systems Electron's renderer sandbox is off. The window only loads Dohoro's own
+  local pages and navigation is locked, which limits the exposure. Read from the built AppImage; not observed on a
+  user's computer. 0.8.6 is built by the same tool; its launcher was not inspected. Changing it could stop the app
+  from starting there, so it is left for the owner to decide.
 - Download size cap is applied after the browser has saved the file.
 - The "stays on allowed sites" check stops steps; it does not block the network requests a page makes meanwhile.
 - Requests are rate-limited per route, but there is no lockout after repeated wrong tokens.

@@ -13,7 +13,7 @@
 | MCP | Partly | Tests use the official MCP SDK client and scripted requests. Not tried with a desktop assistant or other end-user client |
 | Backup and restore | Partly | Automated tests, including refusal of unusable databases, an interrupted restore and restore across a real restart; packaged app restores in CI. Not done by a person on an installed app |
 | Interrupted runs and sessions | Verified | Server killed mid-run, resumed, one draft per row; session survives restart; replacing the key signs everyone out |
-| Desktop packages | Partly | CI builds them, starts them, and on each system runs a first-use journey (two-row run, backup, restore, close while starting). Installers themselves are never run; unsigned |
+| Desktop packages | Partly | CI builds them, starts them, and on each system runs a first-use journey (two-row run, backup, restore, close while starting). Installers themselves are never run; unsigned. On some Linux systems the AppImage runs without Electron's sandbox |
 | Redesigned screens, empty and load-failure states | Verified | Screen tests; screenshots at phone, tablet, desktop and wide sizes looked at by eye |
 | Accessibility | Partly | Automated WCAG A/AA checks on empty and data-filled pages at 1280 and 320 px, light and dark. No screen-reader session |
 | Website | Verified locally | Served under `/dohoro/`: no overflow, broken images or missing files. Not deployed |
@@ -36,7 +36,7 @@ Linux sandbox, production build, not a user's computer.
 
 ## Test results
 
-2026-12-26, local Linux: `npm run test:all` 306 of 306 passed, 0 failed, 0 skipped, 0 cancelled. Type check clean.
+2026-12-26, local Linux: `npm run test:all` 307 of 307 passed, 0 failed, 0 skipped, 0 cancelled. Type check clean.
 Lint: 0 errors, 1 older warning (`settings/page.tsx`, hook dependency). `npm audit`: 0 vulnerabilities.
 Linux AppImage built; the packaged first-use journey passed. The build prints one notice that `desktopName`
 is not set, so some Linux desktops may not group the window with its icon.

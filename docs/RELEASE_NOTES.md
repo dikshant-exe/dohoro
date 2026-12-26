@@ -1,6 +1,7 @@
 ## New in 0.9.0 (release candidate)
 
 - **Restore is stricter and survives interruption:** a backup that Dohoro could not open (for example from a newer version) is refused up front; a restore cut off part-way finishes next time; two uploads no longer disturb each other.
+- **Restore works on Windows.** It could fail with a file-permission message.
 - **Erase removes database copies too.**
 - **Pressing Send twice** no longer cancels the send.
 - **Closing while starting** now really quits.
