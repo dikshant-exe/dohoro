@@ -11,7 +11,10 @@ export const restorePending = () => existsSync(join(pendingDir(), "doneonce.db")
 
 /** A backup that was being made when Dohoro stopped leaves a full copy of the database behind. */
 export function removeLeftoverCopies() {
-  for (const name of readdirSync(dataDir())) if (/^backup-[0-9a-f-]+\.db$/.test(name)) rmSync(join(dataDir(), name), { force: true });
+  for (const name of readdirSync(dataDir())) {
+    // Also an upload that was still being checked: it never became a restore.
+    if (/^backup-[0-9a-f-]+\.db$/.test(name) || /^restore-pending\.new/.test(name)) rmSync(join(dataDir(), name), { recursive: true, force: true });
+  }
 }
 
 /**

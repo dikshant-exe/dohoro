@@ -153,8 +153,8 @@ async function proveUsable(dbPath: string) {
 export async function stageRestore(blob: Buffer, ownPort = process.env.DONEONCE_PORT ?? "3000"): Promise<{ workflows: number; files: number }> {
   const entries = parse(blob);
   const finalDir = pending();
-  const dir = `${finalDir}.new`;
-  rmSync(dir, { recursive: true, force: true });
+  // Its own folder for each upload, so two at once cannot overwrite each other's half-checked copy.
+  const dir = `${finalDir}.new-${randomUUID()}`;
   mkdirSync(join(dir, "files"), { recursive: true });
   const dbPath = join(dir, "doneonce.db");
   writeFileSync(dbPath, entries.find((e) => e.name === "db")!.data);

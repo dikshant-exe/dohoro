@@ -323,6 +323,16 @@ describe("backup and restore", () => {
     assert.deepEqual(readdirSync(dataDir("files")).sort(), ["one.txt", "two.txt"]);
   });
 
+  it("copes with two restore uploads at the same moment", async () => {
+    const { createBackup, stageRestore } = await import("../src/lib/backup");
+    const { pendingDir } = await import("../src/lib/restore");
+    const backup = await createBackup();
+    const both = await Promise.allSettled([stageRestore(backup), stageRestore(backup)]);
+    assert.deepEqual(both.map((r) => r.status), ["fulfilled", "fulfilled"], String((both.find((r) => r.status === "rejected") as PromiseRejectedResult)?.reason));
+    assert.deepEqual(readdirSync(dir).filter((n) => n.startsWith("restore-pending")), ["restore-pending"]);
+    rmSync(pendingDir(), { recursive: true, force: true });
+  });
+
   it("removes a database copy left by an interrupted backup, and nothing else", async () => {
     const { removeLeftoverCopies } = await import("../src/lib/restore");
     const left = join(dir, "backup-0b6f0e3a-1111-4222-8333-944444444444.db");
