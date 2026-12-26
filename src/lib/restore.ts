@@ -9,7 +9,16 @@ export const pendingDir = () => join(dataDir(), "restore-pending");
 
 export const restorePending = () => existsSync(join(pendingDir(), "doneonce.db"));
 
-/** Run once at start, before the database is opened. Keeps the old data as a copy. */
+/** A backup that was being made when Dohoro stopped leaves a full copy of the database behind. */
+export function removeLeftoverCopies() {
+  for (const name of readdirSync(dataDir())) if (/^backup-[0-9a-f-]+\.db$/.test(name)) rmSync(join(dataDir(), name), { force: true });
+}
+
+/**
+ * Run once at start, before the database is opened. Keeps the old data as a copy.
+ * The staged restore is copied, never moved, until the database is swapped: if the computer stops
+ * part-way, the next start does the whole restore again with nothing missing.
+ */
 export function applyPendingRestore(): boolean {
   const dir = pendingDir();
   if (!existsSync(join(dir, "doneonce.db"))) return false;
@@ -32,8 +41,8 @@ export function applyPendingRestore(): boolean {
     }
     // The files go in first: the database is the last thing swapped, so a failure leaves the old one whole.
     for (const name of readdirSync(join(dir, "files"))) {
-      renameSync(join(dir, "files", name), join(dataDir("files"), name));
       added.push(name);
+      copyFileSync(join(dir, "files", name), join(dataDir("files"), name));
     }
     // Only now that nothing else can fail: an old log must not be replayed into the new database.
     for (const suffix of ["-wal", "-shm"]) rmSync(DB_FILE + suffix, { force: true });
@@ -46,7 +55,7 @@ export function applyPendingRestore(): boolean {
     if (!replaced) {
       // Put your own files back. The staged restore stays, to be tried at the next start.
       try {
-        for (const name of added) renameSync(join(dataDir("files"), name), join(dir, "files", name));
+        for (const name of added) rmSync(join(dataDir("files"), name), { force: true });
         for (const name of moved) renameSync(join(keep, "files", name), join(dataDir("files"), name));
         for (const suffix of ["-wal", "-shm"]) {
           const copy = join(keep, `doneonce.db${suffix}`);

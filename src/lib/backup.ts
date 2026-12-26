@@ -1,9 +1,15 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { createClient } from "@libsql/client";
 import { db } from "@/db";
-import { sql } from "drizzle-orm";
+import * as schema from "@/db/schema";
+import { is, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/libsql";
+import { migrate } from "drizzle-orm/libsql/migrator";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { dataDir } from "@/lib/paths";
 import { validateSpec } from "@/lib/workflow/schema";
 import { hardenImported } from "@/lib/workflow/imported";
@@ -38,7 +44,7 @@ export const LIMITS = {
 const MAX_BYTES = LIMITS.packed;
 
 export async function createBackup(): Promise<Buffer> {
-  const tmp = join(dataDir(), `backup-${Date.now()}.db`);
+  const tmp = join(dataDir(), `backup-${randomUUID()}.db`);
   // A consistent copy even while Dohoro is running.
   await db.run(sql.raw(`VACUUM INTO '${tmp.replaceAll("'", "''")}'`));
   try {
@@ -114,6 +120,31 @@ function parse(blob: Buffer): Entry[] {
   return entries;
 }
 
+const NEWER = "That backup was made by a newer version of Dohoro. Update Dohoro, then restore it.";
+
+/**
+ * A restored database is upgraded when Dohoro next starts. If that upgrade would fail, Dohoro
+ * would not open at all, so it is rehearsed now on a throwaway copy.
+ */
+async function proveUsable(dbPath: string) {
+  const known = new Set(readMigrationFiles({ migrationsFolder: "drizzle" }).map((m) => m.folderMillis));
+  const trial = `${dbPath}.trial`;
+  copyFileSync(dbPath, trial);
+  const client = createClient({ url: `file:${trial}` });
+  try {
+    const applied = (await client.execute("SELECT created_at FROM __drizzle_migrations")).rows.map((r) => Number(r[0]));
+    if (applied.some((at) => at > Math.max(...known))) throw new Error(NEWER);
+    if (!applied.length || applied.some((at) => !known.has(at))) throw new Error("unknown history");
+    const upgraded = drizzle(client);
+    await migrate(upgraded, { migrationsFolder: "drizzle" });
+    // Every table and column this version reads must be there.
+    for (const table of Object.values(schema)) if (is(table, SQLiteTable)) await upgraded.select().from(table).limit(1);
+  } finally {
+    client.close();
+    for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(trial + suffix, { force: true });
+  }
+}
+
 /**
  * Checks the backup and sets it aside. Nothing changes until Dohoro restarts.
  * A backup is untrusted input: it is checked like an imported package, and nothing in it
@@ -135,6 +166,7 @@ export async function stageRestore(blob: Buffer, ownPort = process.env.DONEONCE_
     // A real Dohoro database has tables and indexes only. Triggers and views could run code on our data.
     const extra = await client.execute("SELECT name FROM sqlite_master WHERE type IN ('trigger','view') LIMIT 1");
     if (extra.rows.length) throw new Error("unexpected");
+    await proveUsable(dbPath);
     workflows = Number((await client.execute("SELECT count(*) AS n FROM workflows")).rows[0]?.[0] ?? 0);
     // Nothing approved travels with a backup.
     const versions = await client.execute("SELECT id, spec FROM workflow_versions");
@@ -158,9 +190,10 @@ export async function stageRestore(blob: Buffer, ownPort = process.env.DONEONCE_
     await client.execute("UPDATE outbox SET status = 'draft', approved_hash = NULL WHERE status = 'approved'");
     // A send that was in progress has an unknown outcome. It must never be sent again silently.
     await client.execute("UPDATE outbox SET status = 'uncertain' WHERE status = 'sending'");
-  } catch {
+  } catch (err) {
     client.close();
     rmSync(dir, { recursive: true, force: true });
+    if ((err as Error).message === NEWER) throw err;
     throw new Error("The database inside that backup is damaged or is not from Dohoro, so it was not used.");
   }
   client.close();

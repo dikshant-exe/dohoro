@@ -273,4 +273,62 @@ describe("backup and restore", () => {
     assert.deepEqual((await fresh.execute("SELECT name FROM workflows ORDER BY name")).rows.map((r) => String(r[0])), ["Keep me"], "data kept");
     fresh.close();
   });
+
+  it("refuses a database that Dohoro could not start with, keeping your data", async () => {
+    const { db } = await import("../src/db");
+    const { migrate } = await import("drizzle-orm/libsql/migrator");
+    const { drizzle } = await import("drizzle-orm/libsql");
+    await migrate(db, { migrationsFolder: "drizzle" });
+    const { stageRestore } = await import("../src/lib/backup");
+    const { restorePending } = await import("../src/lib/restore");
+    const made = async (name: string, damage: string[]) => {
+      const file = join(dir, name);
+      const c = createClient({ url: `file:${file}` });
+      await migrate(drizzle(c), { migrationsFolder: "drizzle" });
+      for (const statement of damage) await c.execute(statement);
+      c.close();
+      const n = Buffer.from("db");
+      const data = readFileSync(file);
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(n.length, 0);
+      head.writeUInt32BE(data.length, 4);
+      return Buffer.concat([Buffer.from("DHBK1"), gzipSync(Buffer.concat([head, n, data]))]);
+    };
+    await assert.rejects(stageRestore(await made("a.db", ["DROP TABLE __drizzle_migrations"])), /not from Dohoro/);
+    await assert.rejects(stageRestore(await made("b.db", ["DROP TABLE run_steps"])), /not from Dohoro/);
+    await assert.rejects(stageRestore(await made("c.db", ["ALTER TABLE runs DROP COLUMN csv_name"])), /not from Dohoro/);
+    await assert.rejects(stageRestore(await made("d.db", ["INSERT INTO __drizzle_migrations (hash, created_at) VALUES ('later', 9999999999999)"])), /newer version/);
+    assert.equal(restorePending(), false);
+  });
+
+  it("finishes a restore that was cut off, with every file", { skip: process.platform === "win32" && "no SIGKILL on Windows" }, async () => {
+    const { db } = await import("../src/db");
+    const { migrate } = await import("drizzle-orm/libsql/migrator");
+    await migrate(db, { migrationsFolder: "drizzle" });
+    const { saveUserFile } = await import("../src/lib/files");
+    const { createBackup, stageRestore } = await import("../src/lib/backup");
+    const { restorePending } = await import("../src/lib/restore");
+    const { dataDir } = await import("../src/lib/paths");
+    const { spawnSync } = await import("node:child_process");
+    for (const name of readdirSync(dataDir("files"))) rmSync(join(dataDir("files"), name));
+    saveUserFile("one.txt", Buffer.from("1"));
+    saveUserFile("two.txt", Buffer.from("2"));
+    await stageRestore(await createBackup());
+    for (const name of ["one.txt", "two.txt"]) rmSync(join(dataDir("files"), name));
+    const start = (...before: string[]) => spawnSync(process.execPath, [...before, "--import", "tsx", "tests/fixtures/apply-restore.ts"], { env: process.env });
+    assert.equal(start("--require", "./tests/fixtures/crash-restore.cjs").signal, "SIGKILL", "the first start is cut off");
+    assert.equal(restorePending(), true);
+    assert.equal(start().status, 0);
+    assert.equal(restorePending(), false);
+    assert.deepEqual(readdirSync(dataDir("files")).sort(), ["one.txt", "two.txt"]);
+  });
+
+  it("removes a database copy left by an interrupted backup, and nothing else", async () => {
+    const { removeLeftoverCopies } = await import("../src/lib/restore");
+    const left = join(dir, "backup-0b6f0e3a-1111-4222-8333-944444444444.db");
+    writeFileSync(left, "copy");
+    removeLeftoverCopies();
+    assert.equal(existsSync(left), false);
+    assert.equal(existsSync(join(dir, "doneonce.db")), true);
+  });
 });

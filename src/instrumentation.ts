@@ -5,7 +5,8 @@ export async function register() {
   process.on("unhandledRejection", (err) => logError("Unhandled problem", err));
   process.on("uncaughtException", (err) => logError("Unexpected crash", err));
   // A restore chosen last time is swapped in now, before the database is opened.
-  const { applyPendingRestore } = await import("@/lib/restore");
+  const { applyPendingRestore, removeLeftoverCopies } = await import("@/lib/restore");
+  removeLeftoverCopies();
   applyPendingRestore();
   const { migrate } = await import("drizzle-orm/libsql/migrator");
   const { db } = await import("@/db");
