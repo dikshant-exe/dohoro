@@ -9,9 +9,22 @@ import { jsonError, messageOf } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
+// Drafts being sent right now. A second press must not take the first one's queued copy away.
+const sending = ((globalThis as typeof globalThis & { __dohoroInbox?: Set<string> }).__dohoroInbox ??= new Set<string>());
+
 /** Send one approved draft from the review inbox as a real email, once. */
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
+  if (sending.has(id)) return jsonError("This email is being sent right now.", 409);
+  sending.add(id);
+  try {
+    return await send(id);
+  } finally {
+    sending.delete(id);
+  }
+}
+
+async function send(id: string) {
   const review = await getReview(id);
   if (!review || review.kind === "structured-change") return jsonError("Draft not found", 404);
   const p = review.payload as { subject?: string; body?: string; attachments?: { label: string }[] };
