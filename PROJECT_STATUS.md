@@ -42,7 +42,7 @@ Never done, and not claimed anywhere: real mail provider, real AI provider, real
 
 ## How to resume release preparation
 1. Check the state: `git fetch`, then confirm branch `release/dohoro-v1` is at the commit above, PR #8 is open and draft, and the latest pull request CI run is green (Actions tab).
-2. Do the checks in `docs/EXTERNAL_VERIFICATION.md` (A to H) and write down results. Never paste secrets anywhere but Dohoro's own Settings page.
+2. Do the checks in `docs/EXTERNAL_VERIFICATION.md` (see its results table) and write down results. Never paste secrets anywhere but Dohoro's own Settings page.
 3. Optional: add the signing secrets listed in `docs/RELEASE_BLOCKERS.md` (items 7 and 8). CI then signs by itself.
 4. Fix anything the checks find on this branch, run `npm run test:all`, push, and wait for green CI on all four platforms.
 5. Update `docs/V1_RELEASE_VERIFICATION.md`, `docs/RELEASE_CHECKLIST.md` and `docs/RELEASE_NOTES.md` with the real results, and bump the version to 1.0.0 in `package.json`, `package-lock.json` (lines 3 and 9) and `src/app/api/mcp/route.ts`.

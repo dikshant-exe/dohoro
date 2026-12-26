@@ -9,7 +9,7 @@ None known that are critical or high. Open lower-severity items are listed in `S
 
 | # | What | Why it blocks | Exact action to clear it |
 |---|---|---|---|
-| 1 | Real mail provider test | Email has only ever been tested against a local test mail server | Settings, Email, enter your provider's SMTP details with an app password, press "Test sign-in", then "Email myself a test". Report the result. |
+| 1 | Real mail provider test | Email has only ever been tested against a local test mail server | Settings, Email, enter your provider's SMTP details with an app password (Gmail or Yahoo; Outlook.com cannot work), press "Test sign-in", then "Email myself a test". Report the result. |
 | 2 | Real AI provider test | AI has only been tested against a stand-in server | Settings, AI, enter an endpoint, model and key. Use "Draft with AI" and "Explain this workflow". Report the result. Do not paste the key in chat. |
 | 3 | Real website test | Only the sample portal and local test sites are tested | Pick a site you may automate, with a throwaway login. Record, review, run once, run a short CSV. |
 | 4 | Real MCP client test | Tested with the MCP SDK client and scripted calls, not an end-user client | Create an agent key, point your client at `http://127.0.0.1:47821/api/mcp` (see `GUIDE_MCP.md`), list workflows and prepare a run. |
@@ -20,7 +20,7 @@ None known that are critical or high. Open lower-severity items are listed in `S
 | 9 | Legal review | Terms and privacy text has not been read by a lawyer | Have a qualified lawyer review `docs/terms.html`, `docs/privacy.html` and `src/lib/legal.ts`. Questions for them: liability wording, the sending-email-to-third-parties responsibilities, privacy law that applies where you operate, and the licence. |
 | 10 | GitHub Pages, description, topics, social preview | The GitHub API refuses these from this environment (checked: the repository reports Pages off and no description) | Settings, Pages: deploy from branch `main`, folder `/docs`. Settings, General: add description and topics; upload `docs/og.png` as the social preview. |
 | 11 | Release approval | You asked that nothing is merged or published without your approval | Review the pull request. Merging to `main` publishes the release automatically. |
-| 13 | Company web proxy | The filter chains to a proxy given in `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (tested against a stand-in only). System proxy settings and PAC files are not read | Only if you use one: set the variables, run check H in `EXTERNAL_VERIFICATION.md`. |
+| 13 | Company web proxy | The filter chains to a proxy given in `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (tested against a stand-in only). System proxy settings and PAC files are not read | Only if you use one: set the variables, run check PROXY in `EXTERNAL_VERIFICATION.md`. |
 | 12 | Dependency update pull requests | Several automated dependency pull requests are open on GitHub | Decide on each one. They are separate from this release branch. |
 
 ## Not built, on purpose
