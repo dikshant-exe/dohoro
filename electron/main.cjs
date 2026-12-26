@@ -71,6 +71,7 @@ function startServer() {
 
 async function waitForServer() {
   for (let i = 0; i < 150; i++) {
+    if (app.isQuitting) return;
     try {
       // Another program could be sitting on our port. Only a server that knows the token gets it.
       const challenge = randomBytes(16).toString("hex");
@@ -137,6 +138,8 @@ else {
     try {
       startServer();
       await waitForServer();
+      // Closed while still starting: no window to open, and nothing has gone wrong.
+      if (app.isQuitting) return;
       win = new BrowserWindow({
         width: 1280,
         height: 860,
@@ -160,6 +163,7 @@ else {
         app.quit();
       }
     } catch (err) {
+      if (app.isQuitting) return;
       dialog.showErrorBox("Dohoro could not start", String(err?.message ?? err));
       app.quit();
     }

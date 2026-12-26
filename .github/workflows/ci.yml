@@ -135,6 +135,16 @@ jobs:
           second=$(launch); echo "$second"; grep -q "SMOKE Home" <<< "$second"
           sum2=$(sum "$token1")
           [ "$sum1" = "$sum2" ] || { echo "The access token changed between starts"; exit 1; }
+      # A new user's first hour: empty start, a list run in the computer's own browser, backup, restore.
+      - name: Use the packaged app as a new user would
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) node scripts/packaged-journey.mjs release/win-unpacked/Dohoro.exe ;;
+            macOS) node scripts/packaged-journey.mjs "$(ls -d release/mac*/Dohoro.app | head -1)/Contents/MacOS/Dohoro" ;;
+            Linux) xvfb-run -a node scripts/packaged-journey.mjs release/linux-unpacked/dohoro ;;
+          esac
+        timeout-minutes: 10
       - uses: actions/upload-artifact@v7
         with:
           name: installers-${{ matrix.os }}
