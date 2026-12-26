@@ -119,6 +119,72 @@ describe("accessibility", () => {
     assert.deepEqual(found, []);
   });
 
+  it("has no problems in states that appear only after you do something", { timeout: 200_000 }, async () => {
+    const found: string[] = [];
+    for (const [width, colorScheme] of [[1280, "light"], [320, "dark"]] as const) {
+      const context = await browser.newContext({ extraHTTPHeaders: { authorization: "Bearer test-token" }, viewport: { width, height: 800 }, colorScheme });
+      const view = await context.newPage();
+      view.setDefaultTimeout(8000);
+      const check = async (state: string) => {
+        await view.evaluate(axeSource);
+        const problems = await view.evaluate(async () => {
+          // @ts-expect-error axe is injected above
+          const r = await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } });
+          return r.violations.map((v: { id: string; nodes: { target: unknown[] }[] }) => `${v.id} (${v.nodes[0]!.target.join(" ")})`);
+        });
+        const sideways = await view.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        if (sideways > 1) problems.push(`scrolls sideways by ${sideways}px`);
+        if (problems.length) found.push(`${width}px ${colorScheme} ${state}: ${problems.join("; ")}`);
+      };
+
+      await view.goto(BASE + "/settings", { waitUntil: "networkidle" });
+      await view.getByRole("button", { name: "Outlook", exact: true }).click();
+      await view.getByLabel("Agent name").fill("An assistant with a fairly long name");
+      await view.getByRole("button", { name: "Create key" }).click();
+      await view.getByText("Copy it now").waitFor();
+      await check("settings with the Outlook warning and a new key");
+
+      await view.getByRole("button", { name: "Save email account" }).click(); // empty form
+      await view.getByRole("button", { name: "Test sign-in" }).click();
+      await view.getByRole("alert").first().waitFor();
+      await check("settings with an error");
+
+      await view.goto(`${BASE}/runs/new?workflowId=${workflowId}`, { waitUntil: "networkidle" });
+      await check("starting a run");
+
+      await view.goto(BASE + "/teach", { waitUntil: "networkidle" });
+      await view.getByRole("button", { name: "Start recording" }).first().click();
+      await view.getByText("Recording", { exact: true }).first().waitFor();
+      await check("teaching while recording");
+      await view.getByRole("button", { name: /Discard/ }).click().catch(() => undefined);
+      await context.close();
+    }
+    assert.deepEqual(found, []);
+  });
+
+  it("keeps the keyboard inside the first-run agreement, and passes the scan there", async () => {
+    const context = await browser.newContext({ extraHTTPHeaders: { authorization: "Bearer test-token" } });
+    const view = await context.newPage();
+    // As on a new computer: nothing accepted yet.
+    await view.route("**/api/accept", (route) => route.fulfill({ json: { accepted: false } }));
+    await view.goto(BASE + "/", { waitUntil: "networkidle" });
+    await view.getByRole("dialog").waitFor();
+    for (let i = 0; i < 8; i++) {
+      assert.ok(await view.evaluate(() => Boolean(document.activeElement?.closest("dialog")) || document.activeElement === document.body), `focus left the dialog after ${i} tabs`);
+      await view.keyboard.press("Tab");
+    }
+    await view.keyboard.press("Escape");
+    await view.keyboard.press("Escape");
+    assert.equal(await view.getByRole("dialog").isVisible(), true, "Escape does not skip the agreement");
+    await view.evaluate(axeSource);
+    const problems = await view.evaluate(async () => {
+      // @ts-expect-error axe is injected above
+      return (await window.axe.run(document)).violations.map((v: { id: string }) => v.id);
+    });
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   it("shows a signed-out browser a sign-in page with no problems", async () => {
     const context = await browser.newContext({ bypassCSP: true });
     const view = await context.newPage();
