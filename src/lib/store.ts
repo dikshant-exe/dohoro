@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -12,6 +14,8 @@ import {
   workflows,
 } from "@/db/schema";
 import type { WorkflowSpec } from "@/lib/workflow/schema";
+import { dataDir } from "@/lib/paths";
+import { logError } from "@/lib/log";
 
 export const recordingsApi = recordings;
 
@@ -20,6 +24,9 @@ export function hashContent(value: unknown): string {
 }
 
 /* ------------------------------------------------------------------ recordings */
+
+/** Deleted rows are overwritten in the database file, not just marked free. */
+const overwriteDeleted = () => db.run(sql`PRAGMA secure_delete = ON`);
 
 export async function createRecording(input: { title: string; startUrl?: string; origin?: string }) {
   const pairingCode = randomBytes(8).toString("hex").toUpperCase();
@@ -53,9 +60,11 @@ export async function controlRecording(id: string, action: "start" | "pause" | "
     : action === "resume" ? "recording"
     : action === "stop" ? "stopped"
     : "discarded";
+  // A discarded demonstration keeps nothing of what was typed during it.
+  if (next === "discarded") await overwriteDeleted();
   const [row] = await db
     .update(recordings)
-    .set({ status: next, stoppedAt: action === "stop" || action === "discard" ? new Date() : undefined })
+    .set({ status: next, events: next === "discarded" ? [] : undefined, stoppedAt: action === "stop" || action === "discard" ? new Date() : undefined })
     .where(eq(recordings.id, id))
     .returning();
   return row!;
@@ -437,17 +446,31 @@ export async function findMatchingDraft(to: string, subject: string, body: strin
 /* ---------------------------------------------------------------------- deleting */
 
 export async function deleteRun(id: string) {
+  await overwriteDeleted();
   await db.delete(reviewItems).where(eq(reviewItems.runId, id));
   await db.delete(runSteps).where(eq(runSteps.runId, id));
   await db.delete(batchItems).where(eq(batchItems.runId, id));
   await db.delete(runs).where(eq(runs.id, id));
+  // Files the run downloaded from websites go with it.
+  try {
+    rmSync(join(dataDir("runs"), id), { recursive: true, force: true, maxRetries: 5 });
+  } catch (err) {
+    logError("delete run files", err);
+    throw new Error("The run was deleted, but some of its downloaded files are still in use. They are removed by Erase my data.");
+  }
 }
 
 /** Removes the workflow, its versions and its run history. */
 export async function deleteWorkflow(id: string) {
   for (const run of await db.select().from(runs).where(eq(runs.workflowId, id))) await deleteRun(run.id);
+  const [wf] = await db.select().from(workflows).where(eq(workflows.id, id)).limit(1);
   await db.delete(workflowVersions).where(eq(workflowVersions.workflowId, id));
   await db.delete(workflows).where(eq(workflows.id, id));
+  // The demonstration it was taught from holds the values typed then. It goes unless another workflow came from it.
+  const from = wf?.sourceRecordingId;
+  if (from && !(await db.select({ id: workflows.id }).from(workflows).where(eq(workflows.sourceRecordingId, from)).limit(1)).length) {
+    await db.delete(recordings).where(eq(recordings.id, from));
+  }
 }
 
 export async function runIdsFor(workflowId: string) {
