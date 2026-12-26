@@ -15,7 +15,7 @@ Both are optional. Dohoro works fully without either.
 - A message is never sent twice. If the outcome of a send is uncertain (for example the connection dropped after the message was handed over), the item is marked **uncertain**, is never retried automatically, and you decide what to do (Tested).
 - A message that was mid-send when a backup is restored comes back as uncertain, never as sendable.
 
-**Tested against:** a local test mail server only. **Never tested against a real provider.** Gmail, Outlook and other providers that need OAuth are **not supported** (SMTP with a password or app password only).
+**Tested against:** a local test mail server only. **Never tested against a real provider.** Sign-in is SMTP with a password or app password only; there is no OAuth. So **Outlook.com, Hotmail and Live addresses do not work** ([Microsoft requires OAuth2](https://support.microsoft.com/en-us/outlook/pop-imap-and-smtp-settings-for-outlook-com)), and neither do work or school accounts whose administrator has turned password sign-in off.
 
 ## AI suggestions
 

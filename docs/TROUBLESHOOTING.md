@@ -16,7 +16,7 @@ Dohoro could not tell whether the action took effect (for example the connection
 Use Teach → "Sign in first". Sign-ins live in the Dohoro browser, not in your normal one. Settings → Sign out of websites clears them.
 
 **Email will not send.**
-Settings → Test sign-in checks your account without sending. Gmail, Outlook and Yahoo need an app password. Settings → Email myself a test sends one message to your own address.
+Settings → Test sign-in checks your account without sending. Gmail and Yahoo need an app password. Outlook.com, Hotmail and Live addresses do not work: Microsoft requires OAuth, which Dohoro does not have. Settings → Email myself a test sends one message to your own address.
 
 **Settings says passwords are not encrypted.**
 Your computer has no secure password store available (some Linux setups), or you are running from the code. Install a Secret Service keyring such as GNOME Keyring, or use the desktop app on Windows or macOS.

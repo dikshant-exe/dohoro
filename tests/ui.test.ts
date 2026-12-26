@@ -153,6 +153,16 @@ describe("screens", () => {
     await expect(page.getByText(first.label ?? first.id, { exact: false })).toBeVisible();
   });
 
+  it("choosing the Outlook server says it will not work for Outlook.com addresses", async () => {
+    await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
+    const warning = page.getByText(/Outlook\.com, Hotmail and Live addresses will not work/);
+    await expect(warning).toHaveCount(0);
+    await page.getByRole("button", { name: "Outlook", exact: true }).click();
+    await expect(warning).toBeVisible();
+    await page.getByRole("button", { name: "Gmail", exact: true }).click();
+    await expect(warning).toHaveCount(0);
+  });
+
   it("on a small screen the menu opens, goes somewhere and closes itself", async () => {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto(BASE + "/");

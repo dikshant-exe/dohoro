@@ -43,7 +43,7 @@ Windows: **More info → Run anyway**. Mac: **System Settings → Privacy & Secu
 
 **Send email to a list**
 
-1. **Settings** → add your email account. Gmail, Outlook and Yahoo need an *app password*.
+1. **Settings** → add your email account. Gmail and Yahoo need an *app password*. Outlook.com, Hotmail and Live addresses do **not** work (Microsoft requires OAuth, which Dohoro does not have).
 2. **Email** → load a CSV, write one message with `{Column}` placeholders, attach files if you like.
 3. Check the drafts, approve, send. Up to 100 at a time. You can stop partway and download the results.
 

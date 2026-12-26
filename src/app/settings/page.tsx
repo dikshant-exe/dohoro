@@ -100,7 +100,7 @@ export default function SettingsPage() {
       </nav>
 
       <Panel id="email" className="scroll-mt-4">
-        <PanelHead title="Email account" note="Gmail, Outlook and Yahoo need an “app password”, not your normal password. Some work and Outlook accounts block this kind of sign-in." />
+        <PanelHead title="Email account" note="Gmail and Yahoo need an “app password”, not your normal password. Dohoro signs in with a password only, so accounts that require a “Sign in with Microsoft or Google” window will not work, including some work and school accounts." />
         <form
           className="space-y-4 p-5"
           onSubmit={(e) => {
@@ -113,6 +113,11 @@ export default function SettingsPage() {
               <Btn key={name} variant="ghost" onClick={() => setSmtp({ ...smtp, ...p })}>{name}</Btn>
             ))}
           </div>
+          {/(\.outlook\.com|^smtp\.live\.com)$/i.test(smtp.host.trim()) && (
+            <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
+              Outlook.com, Hotmail and Live addresses will not work: Microsoft requires a sign-in method Dohoro does not have. Use another email account.
+            </p>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Server">
               <input className={inputCls} value={smtp.host} onChange={(e) => setSmtp({ ...smtp, host: e.target.value })} required />
