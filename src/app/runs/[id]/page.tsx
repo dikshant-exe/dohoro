@@ -377,7 +377,7 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
                   )}
                   {s.output && Object.keys(s.output).length > 0 && (
                     <details className="mt-1.5">
-                      <summary className="text-xs font-medium text-[var(--ink-soft)]">Output</summary>
+                      <summary className="cursor-pointer py-1 text-xs font-medium text-[var(--ink-soft)]">Output</summary>
                       <pre className="mt-1 overflow-x-auto whitespace-pre-wrap font-mono text-[11px] text-[var(--ink)]">
                         {JSON.stringify(s.output, null, 1)}
                       </pre>
@@ -385,7 +385,7 @@ export default function CockpitPage({ params }: { params: Promise<{ id: string }
                   )}
                   {s.evidence && (
                     <details className="mt-1.5">
-                      <summary className="cursor-pointer text-[11px] font-semibold text-[var(--ink-soft)]">Evidence</summary>
+                      <summary className="cursor-pointer py-1 text-xs font-semibold text-[var(--ink-soft)]">Evidence</summary>
                       <pre className="mt-1 overflow-x-auto rounded bg-stone-50 p-2 font-mono text-[10px] text-[var(--ink-soft)]">
                         {JSON.stringify(s.evidence, null, 1)}
                       </pre>

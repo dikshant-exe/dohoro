@@ -108,7 +108,7 @@ export default async function HomePage() {
                         </p>
                       </div>
                       <div className="flex items-center gap-3">
-                        {last && <Link href={`/runs/${last.id}`} aria-label={`Open the last run of ${w.name}`}><StatusChip status={last.status} /></Link>}
+                        {last && <Link href={`/runs/${last.id}`}><StatusChip status={last.status} /><span className="sr-only">: open the last run of {w.name}</span></Link>}
                         <Btn href={`/runs/new?workflowId=${w.id}`} variant="ghost">Run</Btn>
                       </div>
                     </li>

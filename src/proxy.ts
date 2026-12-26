@@ -41,9 +41,9 @@ function signInPage() {
   return new NextResponse(
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in to Dohoro</title>
 <body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:12vh auto;padding:0 1.25rem">
-<h1>Sign in to Dohoro</h1>
+<main><h1>Sign in to Dohoro</h1>
 <p>Open the link shown in the window where you started Dohoro, or paste your access key. It is in the file <code>access-token</code> inside your Dohoro data folder.</p>
-<form method="get"><label>Access key<br><input name="key" type="password" autocomplete="off" required style="width:100%;padding:.5rem;font:inherit"></label><p><button style="padding:.5rem 1rem;font:inherit">Sign in</button></p></form>`,
+<form method="get"><label>Access key<br><input name="key" type="password" autocomplete="off" required style="width:100%;padding:.5rem;font:inherit"></label><p><button style="padding:.5rem 1rem;font:inherit">Sign in</button></p></form></main>`,
     { status: 401, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } },
   );
 }

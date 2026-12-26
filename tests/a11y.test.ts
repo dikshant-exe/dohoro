@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
+import { SAMPLE_CSV } from "../src/lib/portal/data";
 
 const BASE = "http://127.0.0.1:3100";
 const axeSource = readFileSync("node_modules/axe-core/axe.min.js", "utf8");
@@ -79,6 +80,56 @@ describe("accessibility", () => {
     assert.deepEqual(problems, []);
     page.removeAllListeners("console");
     page.removeAllListeners("pageerror");
+  });
+
+  it("has no problems on pages full of real data, at desktop and at 320 pixels wide, light and dark", { timeout: 200_000 }, async () => {
+    const api = async (path: string, body?: unknown) =>
+      (await fetch(BASE + path, body ? { method: "POST", headers: auth, body: JSON.stringify(body) } : { headers: auth })).json() as Promise<any>;
+    const pkg = JSON.parse(readFileSync("examples/invoice-email.dohoro.json", "utf8").replaceAll(/http:\/\/(127\.0\.0\.1|localhost):\d+/g, BASE));
+    const id = (await api("/api/workflows", pkg)).workflowIds[0];
+    await api(`/api/workflows/${id}/actions`, { action: "confirm-review" });
+    const pre = await api("/api/preflight", { workflowId: id, csv: SAMPLE_CSV });
+    const batch = (await api("/api/runs", { workflowId: id, mode: "batch", csv: SAMPLE_CSV, mapping: pre.mapping })).runId;
+    let status = "";
+    for (let i = 0; i < 300 && status !== "awaiting-review"; i++) {
+      await new Promise((r) => setTimeout(r, 300));
+      status = (await api(`/api/runs/${batch}`)).run.status;
+    }
+    assert.equal(status, "awaiting-review");
+    assert.ok((await api("/api/mailbox")).messages.length > 0, "the sample mailbox has content to check");
+
+    const found: string[] = [];
+    for (const [width, colorScheme] of [[1280, "light"], [320, "light"], [1280, "dark"], [320, "dark"]] as const) {
+      const context = await browser.newContext({ extraHTTPHeaders: { authorization: "Bearer test-token" }, viewport: { width, height: 800 }, colorScheme });
+      const view = await context.newPage();
+      for (const path of ["/", "/inbox", "/email", "/settings", "/mailbox", "/runs", `/workflows/${id}`, `/runs/${batch}`]) {
+        await view.goto(BASE + path, { waitUntil: "networkidle" });
+        await view.evaluate(axeSource);
+        const problems = await view.evaluate(async () => {
+          // @ts-expect-error axe is injected above
+          const r = await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } });
+          return r.violations.map((v: { id: string; nodes: { target: unknown[] }[] }) => `${v.id} (${v.nodes[0]!.target.join(" ")})`);
+        });
+        const sideways = await view.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        if (sideways > 1) problems.push(`scrolls sideways by ${sideways}px`);
+        if (problems.length) found.push(`${width}px ${colorScheme} ${path}: ${problems.join("; ")}`);
+      }
+      await context.close();
+    }
+    assert.deepEqual(found, []);
+  });
+
+  it("shows a signed-out browser a sign-in page with no problems", async () => {
+    const context = await browser.newContext({ bypassCSP: true });
+    const view = await context.newPage();
+    await view.goto(BASE + "/");
+    await view.evaluate(axeSource);
+    const problems = await view.evaluate(async () => {
+      // @ts-expect-error axe is injected above
+      return (await window.axe.run(document)).violations.map((v: { id: string }) => v.id);
+    });
+    assert.deepEqual(problems, []);
+    await context.close();
   });
 
   it("offers a skip link first, and it moves focus to the content", async () => {

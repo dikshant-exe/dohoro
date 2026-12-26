@@ -132,7 +132,7 @@ export default function EmailPage() {
               type="file"
               accept=".csv,text/csv"
               aria-label="CSV file"
-              className="text-sm"
+              className="max-w-full text-sm"
               onChange={(e) => void e.target.files?.[0]?.text().then(setCsv)}
             />
             <textarea
@@ -167,7 +167,7 @@ export default function EmailPage() {
                 type="file"
                 multiple
                 aria-label="Upload files"
-                className="mt-1 text-sm"
+                className="mt-1 max-w-full text-sm"
                 onChange={(e) => {
                   const form = new FormData();
                   for (const f of e.target.files ?? []) form.append("file", f);
