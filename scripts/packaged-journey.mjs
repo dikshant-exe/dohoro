@@ -22,7 +22,8 @@ let app;
 let output = "";
 async function start() {
   assert.equal(await up(), false, "port 47821 is already in use: close Dohoro first");
-  const args = [`--user-data-dir=${profile}`, ...(process.platform === "linux" && process.getuid?.() === 0 ? ["--no-sandbox"] : [])];
+  // CI runs the unpacked folder, whose sandbox helper is not set up there; as root it cannot run at all.
+  const args = [`--user-data-dir=${profile}`, ...(process.platform === "linux" && (process.getuid?.() === 0 || process.env.CI) ? ["--no-sandbox"] : [])];
   app = spawn(program, args, { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, DONEONCE_SMOKE: "" } });
   for (const stream of [app.stdout, app.stderr]) stream.on("data", (d) => (output = (output + d).slice(-4000)));
   for (let i = 0; i < 300; i++) {

@@ -51,6 +51,26 @@ jobs:
           DONEONCE_TEST_BROWSER: ${{ matrix.browser }}
           DONEONCE_TEST_FILES: e2e,approvals,repair
 
+  # Restore, erase, restart and recovery touch files and processes, which behave differently on
+  # Windows and macOS. The full suite runs on Linux above.
+  platforms:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm test
+      - run: npm run test:all
+        env:
+          DONEONCE_TEST_FILES: schedule,email,recovery,fuzz
+
   build:
     needs: test
     strategy:
