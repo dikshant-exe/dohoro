@@ -15,11 +15,11 @@ const data = mkdtempSync(join(tmpdir(), "recovery-"));
 const headers = { authorization: "Bearer test-token" };
 let server: ChildProcess | undefined;
 
-async function start() {
+async function start(token = "test-token") {
   assert.equal(await fetch(`${BASE}/api/health`).then(() => true, () => false), false, "port 3100 is already in use");
   server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", "3100", "-H", "127.0.0.1"], {
     stdio: "ignore",
-    env: { ...process.env, DONEONCE_TOKEN: "test-token", DONEONCE_ACCEPTED: "1", DONEONCE_DATA: data, DONEONCE_DB: "", DONEONCE_HEADLESS: "1", DONEONCE_BROWSER: process.env.DONEONCE_TEST_BROWSER ?? "chromium" },
+    env: { ...process.env, DONEONCE_TOKEN: token, DONEONCE_ACCEPTED: "1", DONEONCE_DATA: data, DONEONCE_DB: "", DONEONCE_HEADLESS: "1", DONEONCE_BROWSER: process.env.DONEONCE_TEST_BROWSER ?? "chromium" },
   });
   for (let i = 0; i < 150; i++) {
     if (await fetch(`${BASE}/api/health`).then((r) => r.ok, () => false)) return;
@@ -110,5 +110,23 @@ describe("recovery", { timeout: 400_000 }, () => {
     assert.ok(restored.reviews.length > 0 && restored.reviews.every((r: any) => r.status === "pending"), "everything needs approval again");
     assert.equal(readdirSync(data).filter((n) => n.startsWith("before-restore-")).length, 1);
     assert.equal((await api("/api/settings", undefined, session)).status, 200, "a restore does not sign you out");
+  });
+
+  it("deleting the access-token file and restarting signs every browser and script out", async () => {
+    await kill("SIGTERM");
+    await start(""); // no token given, as when run from source: one is kept in the data folder
+    const file = join(data, "access-token");
+    const signIn = async (key: string) => (await fetch(`${BASE}/?key=${key}`, { redirect: "manual" })).headers.get("set-cookie")?.split(";")[0] ?? "";
+    await fetch(`${BASE}/api/settings`); // the first request that needs the key creates it
+    const oldKey = readFileSync(file, "utf8").trim();
+    const cookie = await signIn(oldKey);
+    assert.equal((await api("/api/settings", undefined, { cookie })).status, 200);
+
+    await kill("SIGTERM");
+    rmSync(file);
+    await start("");
+    assert.equal((await api("/api/settings", undefined, { cookie })).status, 401, "the old session is refused");
+    assert.equal((await api("/api/settings", undefined, { authorization: `Bearer ${oldKey}` })).status, 401, "the old key is refused");
+    assert.notEqual(readFileSync(file, "utf8").trim(), oldKey);
   });
 });
