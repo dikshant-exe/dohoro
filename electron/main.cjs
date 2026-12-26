@@ -1,7 +1,7 @@
 /** The desktop app: starts the local server on this computer only, and shows it in a window. */
 const { app, BrowserWindow, Menu, utilityProcess, shell, dialog, clipboard, safeStorage, session } = require("electron");
 const { createHmac, randomBytes } = require("node:crypto");
-const { existsSync, readFileSync, writeFileSync, createWriteStream } = require("node:fs");
+const { existsSync, readFileSync, writeFileSync, createWriteStream, rmSync } = require("node:fs");
 const { join } = require("node:path");
 
 const PORT = Number(process.env.DONEONCE_PORT ?? 47821);
@@ -42,7 +42,11 @@ function vaultKey() {
   }
 }
 
+/** Written by the server when it cannot open its data, so the person is told why. */
+const startupNote = () => join(app.getPath("userData"), "data", "startup-error.txt");
+
 function startServer() {
+  rmSync(startupNote(), { force: true });
   const key = vaultKey();
   const log = createWriteStream(join(app.getPath("userData"), "server.log"));
   server = utilityProcess.fork(join(serverDir, "server.js"), [], {
@@ -72,6 +76,7 @@ function startServer() {
 async function waitForServer() {
   for (let i = 0; i < 150; i++) {
     if (app.isQuitting) return;
+    if (existsSync(startupNote())) throw new Error(readFileSync(startupNote(), "utf8"));
     try {
       // Another program could be sitting on our port. Only a server that knows the token gets it.
       const challenge = randomBytes(16).toString("hex");

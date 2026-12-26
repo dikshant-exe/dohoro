@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -128,5 +128,23 @@ describe("recovery", { timeout: 400_000 }, () => {
     assert.equal((await api("/api/settings", undefined, { cookie })).status, 401, "the old session is refused");
     assert.equal((await api("/api/settings", undefined, { authorization: `Bearer ${oldKey}` })).status, 401, "the old key is refused");
     assert.notEqual(readFileSync(file, "utf8").trim(), oldKey);
+  });
+
+  it("says which file is wrong when the database cannot be opened, and leaves it alone", async () => {
+    await kill("SIGTERM");
+    const file = join(data, "doneonce.db");
+    const damaged = Buffer.alloc(8192, 7);
+    writeFileSync(file, damaged);
+    server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", "3100", "-H", "127.0.0.1"], {
+      stdio: "ignore",
+      env: { ...process.env, DONEONCE_TOKEN: "test-token", DONEONCE_DATA: data, DONEONCE_DB: "" },
+    });
+    const note = join(data, "startup-error.txt");
+    for (let i = 0; i < 150 && !existsSync(note); i++) {
+      await fetch(`${BASE}/api/health`).catch(() => undefined); // the first request is what starts the app
+      await wait(200);
+    }
+    assert.match(readFileSync(note, "utf8"), /could not open its database[\s\S]*doneonce\.db[\s\S]*restore your latest backup/);
+    assert.ok(readFileSync(file).equals(damaged), "the file was not touched");
   });
 });

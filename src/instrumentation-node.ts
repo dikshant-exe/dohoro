@@ -7,12 +7,25 @@ export async function start() {
   const { applyPendingRestore, removeLeftoverCopies } = await import("@/lib/restore");
   removeLeftoverCopies();
   applyPendingRestore();
+  const { dataDir } = await import("@/lib/paths");
+  const { rmSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const note = join(dataDir(), "startup-error.txt");
+  rmSync(note, { force: true });
   const { migrate } = await import("drizzle-orm/libsql/migrator");
-  const { db } = await import("@/db");
-  await migrate(db, { migrationsFolder: "drizzle" });
+  const { db, DB_FILE } = await import("@/db");
+  try {
+    await migrate(db, { migrationsFolder: "drizzle" });
+  } catch (err) {
+    // Never repair or replace it unasked: say which file, and leave it exactly as it is.
+    const message = `Dohoro could not open its database. Nothing has been changed.\n\nFile: ${DB_FILE}\n\nTo start again: quit Dohoro, move that file (and any file beside it whose name starts with it) somewhere safe, open Dohoro, then restore your latest backup.`;
+    logError("The database could not be opened", err);
+    writeFileSync(note, message);
+    console.error(message);
+    throw err;
+  }
   // A crash can leave the browser's plain sign-in folder behind. Lock it again now.
   const { lockProfile } = await import("@/lib/profile-vault");
-  const { dataDir } = await import("@/lib/paths");
   lockProfile(dataDir("browser-profile"));
   const { recoverOutbox } = await import("@/lib/email/outbox");
   await recoverOutbox();
