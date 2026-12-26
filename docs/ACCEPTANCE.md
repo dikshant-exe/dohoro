@@ -8,16 +8,17 @@
 | Single and CSV runs, run states, pause and cancel | Verified | End-to-end, approval and unit tests, including cancel while a row is running; 5,000 rows stored in a test |
 | Approve, edit, reject | Verified | Approval, safety and screen tests |
 | Page-change repair | Verified | Screen test picks a replacement and the run finishes |
-| Email | Partly | Local test server only. No real provider |
+| Email | Partly | Local test server only. No real provider. Outlook.com, Hotmail and Live cannot work (Microsoft requires OAuth) |
 | AI help | Partly | Stand-in service only. No real provider |
 | MCP | Partly | Tests use the official MCP SDK client and scripted requests. Not tried with a desktop assistant or other end-user client |
-| Backup and restore | Partly | Automated tests. Data from 0.8.6 opened in 0.9.0 (run from source). Restore not tried on an installed app |
-| Desktop packages | Partly | CI builds and starts them and checks they refuse unsigned requests. Nobody has installed one by hand; unsigned |
+| Backup and restore | Partly | Automated tests, including refusal of unusable databases, an interrupted restore and restore across a real restart; packaged app restores in CI. Not done by a person on an installed app |
+| Interrupted runs and sessions | Verified | Server killed mid-run, resumed, one draft per row; session survives restart; replacing the key signs everyone out |
+| Desktop packages | Partly | CI builds them, starts them, and on each system runs a first-use journey (two-row run, backup, restore, close while starting). Installers themselves are never run; unsigned |
 | Redesigned screens, empty and load-failure states | Verified | Screen tests; screenshots at phone, tablet, desktop and wide sizes looked at by eye |
-| Accessibility | Partly | Automated checks. No screen-reader session |
+| Accessibility | Partly | Automated WCAG A/AA checks on empty and data-filled pages at 1280 and 320 px, light and dark. No screen-reader session |
 | Website | Verified locally | Served under `/dohoro/`: no overflow, broken images or missing files. Not deployed |
 | Security | Partly | Tests and code review. No independent audit or penetration test |
-| Performance | Partly | Measured in a Linux build sandbox (below). Not on real desktops, and no long-running soak test |
+| Performance | Partly | Measured in a Linux build sandbox (below). Not on real desktops; soak tests are short (hundreds of rows) |
 
 ## Performance measurements
 
@@ -27,16 +28,27 @@ Linux sandbox, production build, not a user's computer.
 - Checking a 5,000-row file: 78 ms. Creating its run: 395 ms. The page listed all rows in 1.2 s.
 - With 45,000 stored steps, loading one row's steps takes about 1 ms. Loading all of them, as the app did
   before, took about 0.5 s and 19 MB, and happened several times per row.
+- Long list, 500 rows, before the 50-row browser restart: server 271 to 938 MB, browser 676 to about 1,880 MB.
+- 350 rows after that change: browser stayed between 510 and 860 MB.
+- Three 200-row runs back to back on one server: server memory after each run 608, 612 and 617 MB, from 218 MB
+  at start. It levels off near 600 MB and does not return to the starting figure. Longer periods were not measured.
 - Very long runs are still slow by nature: rows run one at a time in one browser.
 
 ## Test results
 
-`npm run test:all`: 293 of 293 passed, 0 failed, 0 skipped, 0 cancelled. Lint: 0 errors, 1 older warning.
-`npm audit`: 0 vulnerabilities, including build and development tools.
-Upgrade check, 2026-12-25, done by hand once: a workflow, a 6-row run and 3 drafts made by 0.8.6 opened in
-0.9.0 with the same counts, and one of those drafts was approved and delivered to the sample mailbox.
+2026-12-26, local Linux: `npm run test:all` 306 of 306 passed, 0 failed, 0 skipped, 0 cancelled. Type check clean.
+Lint: 0 errors, 1 older warning (`settings/page.tsx`, hook dependency). `npm audit`: 0 vulnerabilities.
+Linux AppImage built; the packaged first-use journey passed. The build prints one notice that `desktopName`
+is not set, so some Linux desktops may not group the window with its icon.
+Upgrade check, 2026-12-25, done by hand once, from source: 0.8.6 data opened in 0.9.0 with the same counts.
 
 For CI results, see the checks on pull request #8.
+
+## Readiness estimate
+
+**71%, unchanged.** This is a judgement, not a measurement or a formula. The areas above marked "Partly" for
+real providers, real clients, installed apps, signing and review have not moved, because none of the external
+checks has been run. Engineering fixes in this pass do not replace them. Read the table rather than the number.
 
 ## Known limits
 

@@ -1,5 +1,14 @@
 ## New in 0.9.0 (release candidate)
 
+- **Restore is stricter and survives interruption:** a backup that Dohoro could not open (for example from a newer version) is refused up front; a restore cut off part-way finishes next time; two uploads no longer disturb each other.
+- **Erase removes database copies too.**
+- **Pressing Send twice** no longer cancels the send.
+- **Closing while starting** now really quits.
+- **Long lists use less memory:** the automation browser is restarted every 50 rows.
+- **Smaller installers:** an unused image library is no longer shipped.
+- **Accessibility:** contrast, target size and narrow-screen fixes on pages with data.
+- **Email accounts:** Outlook.com, Hotmail and Live addresses do not work, because Microsoft requires OAuth. Settings now says so.
+- **Updates:** Electron 45.8.2 and other patch releases.
 - **New interface and website:** every screen redesigned; the review screen says what you approve, why, and what happens either way.
 - **Approvals and results are now accurate:** rejecting every draft ends a run as "Rejected"; runs with blocked or failed rows are no longer reported as completed; a cancelled run's drafts cannot be approved, delivered or sent, and it cannot be resumed; a draft is delivered once; editing a draft keeps its recipient and attachment.
 - **Sign-in when run from source:** every request now needs a key. Before, other accounts on the same computer could read and change your data. The desktop app is unaffected.

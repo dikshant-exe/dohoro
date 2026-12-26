@@ -88,13 +88,40 @@ Remaining limits: browsers share cookies between ports on 127.0.0.1, so a hostil
 open its own local page could receive the session cookie; another program could take the port before Dohoro
 starts when run from source; and anything running as you can read the key file.
 
+## Release-verification pass (2026-12-26)
+
+Found by trying to break restore, erase, send and startup. Each was reproduced or read in the code, then fixed.
+
+| Finding | Effect | Fix | Test |
+|---|---|---|---|
+| Restore accepted a database from a newer version, without a migration table, or missing a table | The app could fail to open after restarting | The database is opened and migrated on a copy before the restore is accepted | `backup` |
+| A restore interrupted while being applied lost uploaded files | Data loss | Files are copied, so the restore can run again | `backup` |
+| "Erase my data" left database copies (`backup-*.db`) behind and removed the access-token file | Erased data stayed on disk | Copies are removed; the key file is kept | `schedule` |
+| Two restore uploads at once broke each other | A good backup was refused | Each upload is checked in its own folder | `backup` |
+| A second press of Send on an inbox email cancelled the first | Nothing was sent | The second request is refused | `email` |
+| Closing the desktop app while it was starting left it running | A hidden process stayed | Startup stops when the app is quitting | packaged journey |
+| Long list runs kept growing browser memory | Slowdown on large lists | A fresh browser every 50 rows | measured, see `ACCEPTANCE.md` |
+
+Also tried: garbage bodies and ids on every API route (no server errors, `fuzz`); killing the server mid-run
+(`recovery`).
+
+**Signing out:** there is no sign-out button. A signed-in browser lasts 90 days. Run from source, deleting the
+`access-token` file and restarting signs out every browser and script (`recovery`). Agent keys are removed in Settings.
+
 ## Dependencies
 
-- `npm audit` (everything) and `npm audit --omit=dev` (what ships): 0 known vulnerabilities on 2026-12-25.
+- `npm audit` (everything, 847 lock entries, 80 of them shipped) and `npm audit --omit=dev`: 0 known vulnerabilities on 2026-12-26.
 - The 16 earlier findings were all in development and build tools. `mailparser` was updated; `tar`,
   `minimatch`, `semver` and one copy of `esbuild` are held at fixed versions with `overrides` in
-  `package.json`. Remove an override once the tool that needs it asks for a fixed version itself.
-- Licenses of shipped dependencies: MIT, Apache-2.0, ISC, BSD, 0BSD, MIT-0, plus `caniuse-lite` (CC-BY-4.0, build data) and the optional `sharp` image libraries (LGPL-3.0-or-later), which `next.config.ts` excludes from the built app (images are not optimized). The contents of the finished installers were not unpacked to confirm the exclusion.
+  `package.json`. Each was removed once on 2026-12-25 and each removal brought a vulnerability back, so all four stay.
+  Remove one once the tool that needs it asks for a fixed version itself.
+- Platform-specific packages in the lock file: 107, the same set as on `main`. Newer major versions (TypeScript 7,
+  ESLint 10, nodemailer 11) and newer minor versions of Next, React and Playwright were not taken in this pass.
+- Licenses of shipped dependencies: MIT, Apache-2.0, ISC, BSD, 0BSD, MIT-0, plus `caniuse-lite` (CC-BY-4.0, build
+  data). The `sharp` image libraries (LGPL-3.0-or-later) are installed for building but removed from the desktop
+  package by `scripts/prepare-desktop.mjs`. **An earlier version of this page said they were already excluded; they
+  were not** (about 45 MB was shipped by the build before this fix). Checked on 2026-12-26 by listing the unpacked
+  Linux app; the Windows and macOS packages were not listed by hand.
 - A software bill of materials and checksums are published with each release.
 
 ## Open items
