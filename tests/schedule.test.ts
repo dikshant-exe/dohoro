@@ -43,13 +43,17 @@ describe("repeat and erase", { timeout: 200_000 }, () => {
   it("erases everything only when asked properly", async () => {
     await api("/api/settings", { doNotEmail: "a@b.co" });
     assert.equal((await api("/api/erase", { confirm: "yes" })).status, 400);
+    // A restore that was uploaded and is waiting is a copy of your data too. It goes without complaint,
+    // which on Windows needs every database that was checked to have been let go.
+    const backup = await (await fetch(`${BASE}/api/backup`, { headers: { authorization: "Bearer test-token" } })).arrayBuffer();
+    assert.equal((await fetch(`${BASE}/api/backup`, { method: "POST", headers: { authorization: "Bearer test-token" }, body: backup })).status, 200);
     // A full copy left by an interrupted backup must go too. The sign-in key must stay.
     const data = process.env.DONEONCE_DATA!;
     writeFileSync(join(data, "backup-0b6f0e3a-1111-4222-8333-944444444444.db"), "copy");
     writeFileSync(join(data, "access-token"), "key");
     const erased = await api("/api/erase", { confirm: "ERASE" });
     assert.equal(erased.status, 200, JSON.stringify(erased.json));
-    assert.deepEqual(readdirSync(data).filter((n) => n.startsWith("backup-")), []);
+    assert.deepEqual(readdirSync(data).filter((n) => n.startsWith("backup-") || n.startsWith("restore-pending")), []);
     assert.equal(readFileSync(join(data, "access-token"), "utf8"), "key");
     assert.deepEqual((await api("/api/runs")).json.runs, []);
     assert.deepEqual((await api("/api/settings")).json.doNotEmail, []);

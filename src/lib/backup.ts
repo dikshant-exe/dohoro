@@ -2,14 +2,11 @@ import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { createClient } from "@libsql/client";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { is, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/libsql";
-import { migrate } from "drizzle-orm/libsql/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { SQLiteTable } from "drizzle-orm/sqlite-core";
+import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { dataDir } from "@/lib/paths";
 import { validateSpec } from "@/lib/workflow/schema";
 import { hardenImported } from "@/lib/workflow/imported";
@@ -120,32 +117,8 @@ function parse(blob: Buffer): Entry[] {
   return entries;
 }
 
-/**
- * Removes a working copy if it can. Windows may still hold a database open for a moment after it is
- * closed; anything left is removed at the next start.
- */
-function discard(path: string) {
-  try {
-    rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-  } catch {
-    /* removeLeftoverCopies() gets it */
-  }
-}
-
-/**
- * The checked upload becomes the pending restore. It is copied, not renamed: Windows refuses to rename
- * a folder while a database inside it is still held open. The database goes last and in one step,
- * because its presence is what says a restore is waiting.
- */
-function promote(dir: string, finalDir: string) {
-  rmSync(finalDir, { recursive: true, force: true });
-  mkdirSync(join(finalDir, "files"), { recursive: true });
-  for (const name of readdirSync(join(dir, "files"))) copyFileSync(join(dir, "files", name), join(finalDir, "files", name));
-  const half = join(finalDir, "doneonce.db.part");
-  copyFileSync(join(dir, "doneonce.db"), half);
-  renameSync(half, join(finalDir, "doneonce.db"));
-  discard(dir);
-}
+// Loaded only when a restore is checked: on Node 22 loading it prints an "experimental" notice.
+const openSqlite = (file: string) => new (process.getBuiltinModule("node:sqlite").DatabaseSync)(file);
 
 const NEWER = "That backup was made by a newer version of Dohoro. Update Dohoro, then restore it.";
 
@@ -153,23 +126,75 @@ const NEWER = "That backup was made by a newer version of Dohoro. Update Dohoro,
  * A restored database is upgraded when Dohoro next starts. If that upgrade would fail, Dohoro
  * would not open at all, so it is rehearsed now on a throwaway copy.
  */
-async function proveUsable(dbPath: string) {
-  const known = new Set(readMigrationFiles({ migrationsFolder: "drizzle" }).map((m) => m.folderMillis));
+function proveUsable(dbPath: string) {
+  const migrations = readMigrationFiles({ migrationsFolder: "drizzle" });
+  const known = new Set(migrations.map((m) => m.folderMillis));
   const trial = `${dbPath}.trial`;
   copyFileSync(dbPath, trial);
-  const client = createClient({ url: `file:${trial}` });
+  const copy = openSqlite(trial);
   try {
-    const applied = (await client.execute("SELECT created_at FROM __drizzle_migrations")).rows.map((r) => Number(r[0]));
+    const applied = copy.prepare("SELECT created_at FROM __drizzle_migrations").all().map((r) => Number(r.created_at));
     if (applied.some((at) => at > Math.max(...known))) throw new Error(NEWER);
     if (!applied.length || applied.some((at) => !known.has(at))) throw new Error("unknown history");
-    const upgraded = drizzle(client);
-    await migrate(upgraded, { migrationsFolder: "drizzle" });
+    // The same rule Drizzle uses at start: run whatever is newer than the last one recorded.
+    const last = Math.max(...applied);
+    copy.exec("PRAGMA foreign_keys = OFF");
+    for (const m of migrations.filter((x) => x.folderMillis > last)) for (const statement of m.sql) copy.exec(statement);
     // Every table and column this version reads must be there.
-    for (const table of Object.values(schema)) if (is(table, SQLiteTable)) await upgraded.select().from(table).limit(1);
+    for (const table of Object.values(schema)) {
+      if (!is(table, SQLiteTable)) continue;
+      const { name, columns } = getTableConfig(table);
+      copy.prepare(`SELECT ${columns.map((c) => `"${c.name}"`).join(", ")} FROM "${name}" LIMIT 1`).all();
+    }
   } finally {
-    client.close();
-    for (const suffix of ["", "-wal", "-shm", "-journal"]) discard(trial + suffix);
+    copy.close();
+    for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(trial + suffix, { force: true });
   }
+}
+
+/**
+ * The database checks use Node's own SQLite, not the app's driver: it lets go of the file the moment
+ * it is closed, so no copy of your data stays locked (and undeletable) on Windows.
+ */
+function checkAndDisarm(dbPath: string, ownPort: string): number {
+  const staged = openSqlite(dbPath);
+  try {
+    if (String(staged.prepare("PRAGMA integrity_check").get()?.integrity_check) !== "ok") throw new Error("integrity");
+    // A real Dohoro database has tables and indexes only. Triggers and views could run code on our data.
+    if (staged.prepare("SELECT name FROM sqlite_master WHERE type IN ('trigger','view') LIMIT 1").get()) throw new Error("unexpected");
+    // Every change below must land in the one file that is kept, never in a separate write-ahead log.
+    staged.exec("PRAGMA journal_mode = DELETE");
+    proveUsable(dbPath);
+    const workflows = Number(staged.prepare("SELECT count(*) AS n FROM workflows").get()?.n ?? 0);
+    // Nothing approved travels with a backup.
+    const save = staged.prepare("UPDATE workflow_versions SET spec = ? WHERE id = ?");
+    for (const row of staged.prepare("SELECT id, spec FROM workflow_versions").all()) {
+      // Every stored workflow is checked and hardened like an imported one: a crafted backup
+      // cannot bring in an unchecked workflow, a hostile pattern, or steps that skip approval.
+      const checked = validateSpec(JSON.parse(String(row.spec)));
+      if (!checked.ok) throw new Error("spec");
+      const safe = hardenImported(checked.spec, ownPort);
+      if ("error" in safe) throw new Error("spec");
+      save.run(JSON.stringify(safe.spec), String(row.id));
+    }
+    // What was already sent stays as history (the send route refuses it). Everything else needs approval again.
+    staged.exec("UPDATE review_items SET status = 'pending', approved_hash = NULL, decided_at = NULL, payload = json_remove(payload, '$.deliveredAt') WHERE status = 'approved' AND json_extract(payload, '$.sentAt') IS NULL");
+    staged.exec("UPDATE outbox SET status = 'draft', approved_hash = NULL WHERE status = 'approved'");
+    // A send that was in progress has an unknown outcome. It must never be sent again silently.
+    staged.exec("UPDATE outbox SET status = 'uncertain' WHERE status = 'sending'");
+    return workflows;
+  } finally {
+    staged.close();
+  }
+}
+
+/**
+ * The checked upload becomes the pending restore. Renaming the folder is one step, so a restore is
+ * either wholly waiting or not there.
+ */
+function promote(dir: string, finalDir: string) {
+  rmSync(finalDir, { recursive: true, force: true, maxRetries: 5 });
+  renameSync(dir, finalDir);
 }
 
 /**
@@ -185,47 +210,14 @@ export async function stageRestore(blob: Buffer, ownPort = process.env.DONEONCE_
   mkdirSync(join(dir, "files"), { recursive: true });
   const dbPath = join(dir, "doneonce.db");
   writeFileSync(dbPath, entries.find((e) => e.name === "db")!.data);
-  const client = createClient({ url: `file:${dbPath}` });
-  let workflows = 0;
+  let workflows: number;
   try {
-    const check = await client.execute("PRAGMA integrity_check");
-    if (String(check.rows[0]?.[0]) !== "ok") throw new Error("integrity");
-    // A real Dohoro database has tables and indexes only. Triggers and views could run code on our data.
-    const extra = await client.execute("SELECT name FROM sqlite_master WHERE type IN ('trigger','view') LIMIT 1");
-    if (extra.rows.length) throw new Error("unexpected");
-    // Every change below must land in the one file that is kept, never in a separate write-ahead log.
-    await client.execute("PRAGMA journal_mode = DELETE");
-    await proveUsable(dbPath);
-    workflows = Number((await client.execute("SELECT count(*) AS n FROM workflows")).rows[0]?.[0] ?? 0);
-    // Nothing approved travels with a backup.
-    const versions = await client.execute("SELECT id, spec FROM workflow_versions");
-    for (const row of versions.rows) {
-      // Every stored workflow is checked and hardened like an imported one: a crafted backup
-      // cannot bring in an unchecked workflow, a hostile pattern, or steps that skip approval.
-      let raw: unknown;
-      try {
-        raw = JSON.parse(String(row[1]));
-      } catch {
-        throw new Error("spec");
-      }
-      const checked = validateSpec(raw);
-      if (!checked.ok) throw new Error("spec");
-      const safe = hardenImported(checked.spec, ownPort);
-      if ("error" in safe) throw new Error("spec");
-      await client.execute({ sql: "UPDATE workflow_versions SET spec = ? WHERE id = ?", args: [JSON.stringify(safe.spec), row[0] as string] });
-    }
-    // What was already sent stays as history (the send route refuses it). Everything else needs approval again.
-    await client.execute("UPDATE review_items SET status = 'pending', approved_hash = NULL, decided_at = NULL, payload = json_remove(payload, '$.deliveredAt') WHERE status = 'approved' AND json_extract(payload, '$.sentAt') IS NULL");
-    await client.execute("UPDATE outbox SET status = 'draft', approved_hash = NULL WHERE status = 'approved'");
-    // A send that was in progress has an unknown outcome. It must never be sent again silently.
-    await client.execute("UPDATE outbox SET status = 'uncertain' WHERE status = 'sending'");
+    workflows = checkAndDisarm(dbPath, ownPort);
   } catch (err) {
-    client.close();
-    discard(dir);
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     if ((err as Error).message === NEWER) throw err;
     throw new Error("The database inside that backup is damaged or is not from Dohoro, so it was not used.");
   }
-  client.close();
   let files = 0;
   for (const e of entries.filter((x) => x.name.startsWith("files/"))) {
     writeFileSync(join(dir, "files", e.name.slice(6)), e.data);

@@ -1,8 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { createClient } from "@libsql/client";
 
@@ -15,28 +17,30 @@ const spec = (name: string) => ({
   steps: [{ id: "a", kind: "navigate", label: "Open", sideEffect: "read", locators: [{ strategy: "url", value: "http://127.0.0.1:3100/portal" }] }],
 });
 
-const names = async (file: string) => {
-  const c = createClient({ url: `file:${file}` });
+// Node's SQLite lets go of a file as soon as it is closed, so Windows can delete it afterwards.
+const query = (file: string, sql: string) => {
+  const c = new DatabaseSync(file);
   try {
-    return (await c.execute("SELECT name FROM workflows ORDER BY name")).rows.map((r) => String(r[0]));
+    return c.prepare(sql).all();
   } finally {
     c.close();
   }
 };
+const names = (file: string) => query(file, "SELECT name FROM workflows ORDER BY name").map((r) => String(r.name));
 
 /**
- * Looks inside a staged restore through a copy. Windows keeps a database locked for a while after
- * it is closed, and these tests remove the staged folder straight afterwards.
+ * A computer about to start Dohoro with a restore waiting: its own data folder, holding what this one
+ * holds now. Restores are applied before the database is opened, so it is done in a new process.
  */
-const openStaged = (pendingDir: string) => {
-  const copy = join(mkdtempSync(join(tmpdir(), "staged-")), "copy.db");
-  copyFileSync(join(pendingDir, "doneonce.db"), copy);
-  return createClient({ url: `file:${copy}` });
-};
-
-// Applying a restore happens before Dohoro opens its database. This test process already has it open,
-// which Windows does not allow to be replaced. recovery.test.ts does it across a real restart there.
-const needsClosedDatabase = { skip: process.platform === "win32" && "Windows cannot replace an open database; see recovery.test.ts" };
+function nextStart() {
+  const home = mkdtempSync(join(tmpdir(), "next-start-"));
+  for (const suffix of ["", "-wal", "-shm"]) if (existsSync(join(dir, `doneonce.db${suffix}`))) copyFileSync(join(dir, `doneonce.db${suffix}`), join(home, `doneonce.db${suffix}`));
+  cpSync(join(dir, "files"), join(home, "files"), { recursive: true });
+  renameSync(join(dir, "restore-pending"), join(home, "restore-pending"));
+  const run = (...before: string[]) =>
+    spawnSync(process.execPath, [...before, "--import", "tsx", "tests/fixtures/apply-restore.ts"], { env: { ...process.env, DONEONCE_DATA: home, DONEONCE_DB: join(home, "doneonce.db") } });
+  return { home, run, waiting: () => existsSync(join(home, "restore-pending", "doneonce.db")) };
+}
 
 describe("backup and restore", () => {
   it("keeps a sent draft as history, and asks again for one only practice-delivered", async () => {
@@ -55,7 +59,7 @@ describe("backup and restore", () => {
     const row = (title: string, payload: Record<string, unknown>) => ({ runId: run.id, kind: "email-draft", title, payload, status: "approved", contentHash: "h", approvedHash: "h" });
     await db.insert(reviewItems).values([row("sent", { sentAt: "2026-01-01" }), row("practice", { deliveredAt: "2026-01-01" })]);
     await stageRestore(await createBackup());
-    const client = openStaged(pendingDir());
+    const client = createClient({ url: `file:${join(pendingDir(), "doneonce.db")}` });
     const got = (await client.execute("SELECT title, status, payload FROM review_items ORDER BY title")).rows.map((r) => [r[0], r[1], JSON.parse(String(r[2]))]);
     client.close();
     rmSync(pendingDir(), { recursive: true, force: true });
@@ -73,7 +77,7 @@ describe("backup and restore", () => {
     raw[10 + 19] = 2;
     await stageRestore(Buffer.concat([blob.subarray(0, 5), gzipSync(raw)]));
     assert.deepEqual(readdirSync(pendingDir()).sort(), ["doneonce.db", "files"], "no separate log is left beside it");
-    const client = openStaged(pendingDir());
+    const client = createClient({ url: `file:${join(pendingDir(), "doneonce.db")}` });
     const got = (await client.execute("SELECT status FROM review_items WHERE title = 'practice'")).rows.map((r) => r[0]);
     client.close();
     rmSync(pendingDir(), { recursive: true, force: true });
@@ -140,7 +144,7 @@ describe("backup and restore", () => {
     await assert.rejects(createBatchItems("no-such-run", [{ rowIndex: 0, rowKey: "a", input: {}, status: "pending" }]));
     const good = await createBackup();
     await stageRestore(good);
-    const c2 = openStaged(pendingDir());
+    const c2 = createClient({ url: `file:${join(pendingDir(), "doneonce.db")}` });
     const rows = (await c2.execute("SELECT spec FROM workflow_versions")).rows;
     c2.close();
     assert.ok(rows.length > 0);
@@ -173,7 +177,7 @@ describe("backup and restore", () => {
     void getWorkflow;
   });
 
-  it("backs up work and files, and restores them at the next start, keeping a copy of what was there", needsClosedDatabase, async () => {
+  it("backs up work and files, and restores them at the next start, keeping a copy of what was there", async () => {
     const { db } = await import("../src/db");
     const { migrate } = await import("drizzle-orm/libsql/migrator");
     await migrate(db, { migrationsFolder: "drizzle" });
@@ -181,7 +185,7 @@ describe("backup and restore", () => {
     const { validateSpec } = await import("../src/lib/workflow/schema");
     const { saveUserFile } = await import("../src/lib/files");
     const { createBackup, stageRestore } = await import("../src/lib/backup");
-    const { applyPendingRestore, restorePending } = await import("../src/lib/restore");
+    const { restorePending } = await import("../src/lib/restore");
     const make = async (n: string) => {
       const c = validateSpec(spec(n));
       if (!c.ok) throw new Error(c.errors.join("; "));
@@ -196,23 +200,24 @@ describe("backup and restore", () => {
     // Work done after the backup, which the restore will undo.
     await make("Added later");
     saveUserFile("INV-2.txt", Buffer.from("two"));
-    assert.deepEqual(await names(join(dir, "doneonce.db")), ["Added later", "Keep me"]);
+    assert.deepEqual(names(join(dir, "doneonce.db")), ["Added later", "Keep me"]);
 
     const staged = await stageRestore(backup);
     assert.deepEqual(staged, { workflows: 1, files: 1 });
     assert.equal(restorePending(), true);
-    assert.deepEqual(await names(join(dir, "doneonce.db")), ["Added later", "Keep me"], "nothing changes until restart");
+    assert.deepEqual(names(join(dir, "doneonce.db")), ["Added later", "Keep me"], "nothing changes until restart");
 
-    assert.equal(applyPendingRestore(), true);
-    assert.deepEqual(await names(join(dir, "doneonce.db")), ["Keep me"]);
-    assert.equal(readFileSync(join(dir, "files", "INV-1.txt"), "utf8"), "invoice one");
-    assert.equal(existsSync(join(dir, "files", "INV-2.txt")), false);
-    assert.equal(restorePending(), false);
+    const next = nextStart();
+    assert.equal(next.run().status, 0);
+    assert.deepEqual(names(join(next.home, "doneonce.db")), ["Keep me"]);
+    assert.equal(readFileSync(join(next.home, "files", "INV-1.txt"), "utf8"), "invoice one");
+    assert.equal(existsSync(join(next.home, "files", "INV-2.txt")), false);
+    assert.equal(next.waiting(), false);
 
-    const kept = readdirSync(dir).find((n) => n.startsWith("before-restore-"))!;
+    const kept = readdirSync(next.home).find((n) => n.startsWith("before-restore-"))!;
     assert.ok(kept, "the old data is kept");
-    assert.deepEqual(await names(join(dir, kept, "doneonce.db")), ["Added later", "Keep me"]);
-    assert.equal(readFileSync(join(dir, kept, "files", "INV-2.txt"), "utf8"), "two");
+    assert.deepEqual(names(join(next.home, kept, "doneonce.db")), ["Added later", "Keep me"]);
+    assert.equal(readFileSync(join(next.home, kept, "files", "INV-2.txt"), "utf8"), "two");
   });
 
   it("refuses files that are not backups, damaged, or trying to write elsewhere", async () => {
@@ -269,12 +274,11 @@ describe("backup and restore", () => {
     assert.equal(restorePending(), false, "nothing is left behind");
   });
 
-  it("restores a backup made by an older version and upgrades it, keeping its data", needsClosedDatabase, async () => {
+  it("restores a backup made by an older version and upgrades it, keeping its data", async () => {
     const { readFileSync: read } = await import("node:fs");
     const { drizzle } = await import("drizzle-orm/libsql");
     const { migrate } = await import("drizzle-orm/libsql/migrator");
     const { stageRestore } = await import("../src/lib/backup");
-    const { applyPendingRestore } = await import("../src/lib/restore");
 
     // Make a database that looks like version 0.6: no indexes from the last migration, and it is not recorded as applied.
     const old = join(dir, "old.db");
@@ -296,13 +300,14 @@ describe("backup and restore", () => {
       return Buffer.concat([h, n, data]);
     };
     await stageRestore(Buffer.concat([Buffer.from("DHBK1"), gzipSync(entry("db", read(old)))]));
-    assert.equal(applyPendingRestore(), true);
+    const next = nextStart();
+    assert.equal(next.run().status, 0);
 
-    const fresh = createClient({ url: `file:${join(dir, "doneonce.db")}` });
+    const fresh = createClient({ url: `file:${join(next.home, "doneonce.db")}` });
     assert.equal((await fresh.execute("SELECT name FROM sqlite_master WHERE type='index' AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name IN (SELECT name FROM sqlite_master WHERE sql LIKE 'CREATE INDEX%')")).rows.length, 0, "restored as it was");
     await migrate(drizzle(fresh), { migrationsFolder: "drizzle" });
     assert.ok((await fresh.execute("SELECT name FROM sqlite_master WHERE type='index' AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name IN (SELECT name FROM sqlite_master WHERE sql LIKE 'CREATE INDEX%')")).rows.length >= 5, "upgraded on start");
-    assert.deepEqual((await fresh.execute("SELECT name FROM workflows ORDER BY name")).rows.map((r) => String(r[0])), ["Keep me"], "data kept");
+    assert.deepEqual((await fresh.execute("SELECT name FROM workflows ORDER BY name")).rows.map((r) => String(r[0])), ["Added later", "Keep me"], "data kept");
     fresh.close();
   });
 
@@ -333,26 +338,25 @@ describe("backup and restore", () => {
     assert.equal(restorePending(), false);
   });
 
-  it("finishes a restore that was cut off, with every file", { skip: process.platform === "win32" && "no SIGKILL on Windows" }, async () => {
+  it("finishes a restore that was cut off, with every file", async () => {
     const { db } = await import("../src/db");
     const { migrate } = await import("drizzle-orm/libsql/migrator");
     await migrate(db, { migrationsFolder: "drizzle" });
     const { saveUserFile } = await import("../src/lib/files");
     const { createBackup, stageRestore } = await import("../src/lib/backup");
-    const { restorePending } = await import("../src/lib/restore");
     const { dataDir } = await import("../src/lib/paths");
-    const { spawnSync } = await import("node:child_process");
     for (const name of readdirSync(dataDir("files"))) rmSync(join(dataDir("files"), name));
     saveUserFile("one.txt", Buffer.from("1"));
     saveUserFile("two.txt", Buffer.from("2"));
     await stageRestore(await createBackup());
     for (const name of ["one.txt", "two.txt"]) rmSync(join(dataDir("files"), name));
-    const start = (...before: string[]) => spawnSync(process.execPath, [...before, "--import", "tsx", "tests/fixtures/apply-restore.ts"], { env: process.env });
-    assert.equal(start("--require", "./tests/fixtures/crash-restore.cjs").signal, "SIGKILL", "the first start is cut off");
-    assert.equal(restorePending(), true);
-    assert.equal(start().status, 0);
-    assert.equal(restorePending(), false);
-    assert.deepEqual(readdirSync(dataDir("files")).sort(), ["one.txt", "two.txt"]);
+    const next = nextStart();
+    // Windows reports a killed process as a failed exit, not as a signal.
+    assert.notEqual(next.run("--require", "./tests/fixtures/crash-restore.cjs").status, 0, "the first start is cut off");
+    assert.equal(next.waiting(), true);
+    assert.equal(next.run().status, 0);
+    assert.equal(next.waiting(), false);
+    assert.deepEqual(readdirSync(join(next.home, "files")).sort(), ["one.txt", "two.txt"]);
   });
 
   it("copes with two restore uploads at the same moment", async () => {
@@ -361,8 +365,8 @@ describe("backup and restore", () => {
     const backup = await createBackup();
     const both = await Promise.allSettled([stageRestore(backup), stageRestore(backup)]);
     assert.deepEqual(both.map((r) => r.status), ["fulfilled", "fulfilled"], String((both.find((r) => r.status === "rejected") as PromiseRejectedResult)?.reason));
-    // On Windows a checking folder can stay locked until the next start, which removes it.
-    if (process.platform !== "win32") assert.deepEqual(readdirSync(dir).filter((n) => n.startsWith("restore-pending")), ["restore-pending"]);
+    // Nothing is left locked or behind, on any system.
+    assert.deepEqual(readdirSync(dir).filter((n) => n.startsWith("restore-pending")), ["restore-pending"]);
     rmSync(pendingDir(), { recursive: true, force: true });
   });
 
