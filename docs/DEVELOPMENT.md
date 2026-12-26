@@ -1,6 +1,6 @@
 # Development and testing
 
-**Requirements:** Node 22, npm. `npm ci`, then `npx playwright install chromium` once.
+**Requirements:** Node 22.13 or newer, npm. `npm ci`, then `npx playwright install chromium` once.
 
 **Run from code:** `npm run dev` (web), `npm run build && npm start` (production web). The desktop app is `electron/main.cjs` packaged by electron-builder (see `package.json` scripts and `.github/workflows/release.yml`).
 

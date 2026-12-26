@@ -76,7 +76,7 @@ Details: [docs/CAPABILITIES.md](docs/CAPABILITIES.md). Honest status of every re
 
 ## Run from the code
 
-Needs Node.js 20.9 or newer.
+Needs Node.js 22.13 or newer.
 
 ```bash
 npm install
