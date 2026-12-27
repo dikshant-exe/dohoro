@@ -23,6 +23,8 @@ export function removeLeftoverCopies() {
   }
 }
 
+const SIDE_FILES = ["-journal", "-wal", "-shm"];
+
 /**
  * Run once at start, before the database is opened. Keeps the old data as a copy.
  * The staged restore is copied, never moved, until the database is swapped: if the computer stops
@@ -39,8 +41,8 @@ export function applyPendingRestore(): boolean {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     keep = join(dataDir(), `before-restore-${stamp}`);
     mkdirSync(join(keep, "files"), { recursive: true });
-    // The safety copy includes the write-ahead log: after a crash the newest work may be only there.
-    for (const suffix of ["", "-wal", "-shm"]) {
+    // The safety copy includes SQLite's side files: after a crash it is only complete with them.
+    for (const suffix of ["", ...SIDE_FILES]) {
       if (existsSync(DB_FILE + suffix)) copyFileSync(DB_FILE + suffix, join(keep, `doneonce.db${suffix}`));
     }
     for (const name of readdirSync(dataDir("files"))) {
@@ -53,8 +55,9 @@ export function applyPendingRestore(): boolean {
       added.push(name);
       copyFileSync(join(dir, "files", name), join(dataDir("files"), name));
     }
-    // Only now that nothing else can fail: an old log must not be replayed into the new database.
-    for (const suffix of ["-wal", "-shm"]) rmSync(DB_FILE + suffix, { force: true });
+    // Only now that nothing else can fail: the old database's journal or log, left by a crash, must
+    // not be replayed into the new one.
+    for (const suffix of SIDE_FILES) rmSync(DB_FILE + suffix, { force: true });
     renameSync(join(dir, "doneonce.db"), DB_FILE);
     replaced = true;
     rmSync(dir, { recursive: true, force: true });
@@ -66,7 +69,7 @@ export function applyPendingRestore(): boolean {
       try {
         for (const name of added) rmSync(join(dataDir("files"), name), { force: true });
         for (const name of moved) renameSync(join(keep, "files", name), join(dataDir("files"), name));
-        for (const suffix of ["-wal", "-shm"]) {
+        for (const suffix of SIDE_FILES) {
           const copy = join(keep, `doneonce.db${suffix}`);
           if (existsSync(copy) && !existsSync(DB_FILE + suffix)) copyFileSync(copy, DB_FILE + suffix);
         }
