@@ -11,7 +11,7 @@ Scope: the Dohoro source on branch `release/dohoro-v1` (from v0.8.6). Methods: r
 | Approval | Checked on the server, bound to a hash of the exact content and recipient, invalidated by any edit, refused after cancel, imported steps that act always ask | `safety`, `email`, `hostile` |
 | Secrets | Mail password and AI key sealed with AES-256-GCM (standard library crypto, no custom algorithm). In the desktop app the key comes from the operating system's secure store (Electron safeStorage). An unreadable secret is kept, never overwritten. | `strict` |
 | Website sign-ins | Browser profile folder is encrypted into one file while the browser is closed; the encrypted copy is read back and checked before the plain folder is removed; a half-finished unlock never replaces it. | `strict` |
-| Recording | Passwords, cookies, authorization headers never recorded; sensitive inputs masked | `unit`, `e2e` |
+| Recording | Password fields, cookies and authorization headers are not recorded. Fields whose type or name looks secret (password, key, token, one-time code, card, PIN and similar) are masked, in the app and again on the server. A secret typed into a field with an unrelated name **is** recorded: check the steps | `unit`, `strict`, `e2e` |
 | Automation browser | Cannot open Dohoro itself or any private or local address unless you allowed it (filtering proxy, see below); only allowed sites; stops if a step leaves them; checked before each step; popups kept in the same tab; downloads: dangerous types blocked, 50 MB cap | `engine`, `downloads`, `hostile` |
 | Imports and restores | Package schema validation, path traversal refused, size caps, restored databases with triggers or views refused, approvals removed so everything is reviewed again | `hostile`, `backup` |
 | Web hardening | Content-Security-Policy with a fresh nonce per request (scripts need the nonce; no inline script without it), frame-ancestors none, X-Frame-Options DENY, nosniff, no referrer | `hostile`, `a11y` |
@@ -26,7 +26,7 @@ Scope: the Dohoro source on branch `release/dohoro-v1` (from v0.8.6). Methods: r
 - The database (workflows, runs, CSV rows, outputs) is **not encrypted**. It is protected only by your operating system's file permissions.
 - Backups are **not encrypted** and contain your run data. Treat them like the database. They hold the database and uploaded files only: no settings, mail password, AI key or website sign-ins.
 - The local service is protected by a token and loopback binding, not by encryption (plain HTTP on 127.0.0.1).
-- Exported workflow packages exclude credentials, sign-in state and run data.
+- Exported workflow packages exclude credentials, sign-in state and run data. Since 2026-12-26 the query and fragment of addresses are removed too (`{{placeholders}}` and `#/` routes are kept). The address path, step labels, fixed text you chose to keep and allowed sites are exported: read a package before sharing it.
 
 ## Second independent review (0.9.0)
 
@@ -132,12 +132,24 @@ Also tried: garbage bodies and ids on every API route (no server errors, `fuzz`)
   Linux app; the Windows and macOS packages were not listed by hand.
 - A software bill of materials and checksums are published with each release.
 
+## Third pass, 2026-12-26
+
+A separate read-only reviewer was given the code and asked to break it. It reported five problems; all were confirmed, fixed and given tests. It found no way in without a key, no path traversal and no way for an agent key to gain rights. It did not read every file, and barely read the tests.
+
+| Finding | Fix | Test |
+|---|---|---|
+| A crafted backup could keep a forged "approved" email or item | Every approval in a restored database is reset, except changes already sent, which stay as history | `backup` |
+| A sign-in unpack cut off part-way could later replace the good encrypted copy with a partial one | A partial folder is discarded; the browser does not start if the encrypted copy cannot be opened | `strict` |
+| Exported workflows carried the query and fragment of addresses, which can hold tokens or personal data | Removed on export | `unit` |
+| The extension and server missed card codes, PINs and one-time codes | One shared rule in both; the server masks them again | `unit` |
+| Deleted or discarded text stayed readable in the database file | The database is rebuilt (`VACUUM`) after deletions. It runs best-effort: a failure is logged, and the disk itself may still hold old blocks | `deletion` |
+
+Also fixed: deleting a run left its downloaded files, and deleting a workflow left its teaching recording (`deletion`); a damaged database gave only a failed start, now a message naming the file, which is not touched (`recovery`); restore checks left a database copy locked on Windows, now closed deterministically, and no restore test is skipped there.
+
+Kept until "Erase my data": recordings that were never compiled, and messages in the sample mailbox.
+
 ## Open items
 
-- **Windows keeps a restore check's working copy locked.** After a backup is uploaded, a temporary copy of its database
-  can stay on disk until Dohoro next starts, which removes it. If "Erase my data" meets a locked file it now says
-  so instead of claiming success; that message has no automated test. Two restore tests that replace an open database
-  are skipped on Windows; the same journey runs there across a real restart (`recovery`, packaged journey).
 - **Linux desktop sandbox.** The AppImage launcher made by electron-builder starts Dohoro with `--no-sandbox` when the
   system does not allow unprivileged user namespaces (the default on Ubuntu 23.10 and later), and its desktop entry
   always passes that flag. On those systems Electron's renderer sandbox is off. The window only loads Dohoro's own
@@ -153,4 +165,4 @@ Also tried: garbage bodies and ids on every API route (no server errors, `fuzz`)
 
 ## Reporting a problem
 
-See `SECURITY.md`. Use the repository's private security advisory form.
+See `SECURITY.md`. Private vulnerability reporting is off until the owner enables it.

@@ -1,5 +1,7 @@
 # 1.0.0 release verification
 
+> **Historical page.** It describes an earlier stage and is not updated. Current state: [ACCEPTANCE.md](ACCEPTANCE.md).
+
 **Verdict: Dohoro is not ready to be called 1.0.0.** The software itself passes every automated check available here, but several acceptance criteria can only be met with real accounts, real hardware or paid certificates, and none of that has happened. Calling it 1.0.0 now would claim more than has been verified. The version on this branch is already **0.9.0 (release candidate)**. 1.0.0 should follow only after the owner steps in `RELEASE_CHECKLIST.md`.
 
 Version under test: 0.9.0 (release candidate). Branch: `release/dohoro-v1`, from `main` at v0.8.6. Pull request: #8 (draft). Nothing has been merged to `main` or published from this branch.

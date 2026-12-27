@@ -4,7 +4,7 @@ Status key: **Tested** = covered by an automated test in this repository. **Not 
 
 ## Teach, review, run
 
-1. **Teach a task** (sidebar). Do the task once in the recording window. Dohoro watches clicks, typed values, selections, navigation and file choices. It never records passwords, session cookies or authorization headers, and password-type fields are masked (Tested).
+1. **Teach a task** (sidebar). Do the task once in the recording window. Dohoro watches clicks, typed values, selections, navigation and file choices. It never records passwords, session cookies or authorization headers, and password, card and one-time-code fields are masked (Tested). A secret typed into an ordinary-looking field is recorded, so check the steps.
 2. Dohoro turns the recording into steps you can read: open a page, click, fill, choose, attach, extract, drag, wait, download. Anything it cannot describe is listed as unsupported instead of being guessed (Tested).
 3. **Review the workflow.** Rename, reorder, delete or edit steps, set the sites it may visit, and mark steps that need your approval. A workflow must be marked reviewed before it can run. Editing a reviewed workflow asks for review again (Tested).
 4. **Run it once** with typed values, or **run it for a list** with a CSV file.
@@ -31,6 +31,8 @@ A value that changes from record to record is written `{{name}}` (letters, digit
 ## Export and import
 
 Workflows export as a package without credentials, private sign-in state or run data. Imported packages are validated like any untrusted file: unknown or dangerous content is rejected, imported steps that act on the world need approval, and an imported workflow always needs a fresh review (Tested).
+
+Addresses lose what follows `?` or `#` on export, except `{{placeholders}}` and `#/` routes (Tested). Step labels, the rest of the address and fixed text you kept are exported, so read a package before you share it.
 
 ## Known limits
 

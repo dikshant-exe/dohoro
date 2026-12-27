@@ -3,7 +3,7 @@
 This lists everything that stops Dohoro from being called 1.0.0, why, and the exact action that clears it. Nothing here is hidden or downgraded. "Engineering" means code I can change; "External" means it needs your account, hardware, money or decision.
 
 ## Engineering blockers
-None known that are critical or high. Open lower-severity items are listed in `SECURITY_AUDIT.md` ("Still open, with reasons") and `ULTIMATE_PRODUCT_AUDIT.md`.
+None known that are critical or high. Open lower-severity items are listed in `SECURITY_AUDIT.md` ("Still open, with reasons" and "Open items") and `ULTIMATE_PRODUCT_AUDIT.md`.
 
 ## External dependencies
 
@@ -19,7 +19,7 @@ None known that are critical or high. Open lower-severity items are listed in `S
 | 8 | Apple Developer ID and notarization | Same on Mac | Join the Apple Developer Program. Add secrets `CSC_LINK`, `CSC_KEY_PASSWORD` (Developer ID Application certificate as .p12), `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`. Notarization runs automatically when `APPLE_TEAM_ID` is set. Not yet exercised because no secrets exist. |
 | 9 | Legal review | Terms and privacy text has not been read by a lawyer | Have a qualified lawyer review `docs/terms.html`, `docs/privacy.html` and `src/lib/legal.ts`. Questions for them: liability wording, the sending-email-to-third-parties responsibilities, privacy law that applies where you operate, and the licence. |
 | 10 | GitHub Pages, description, topics, social preview | The GitHub API refuses these from this environment (checked: the repository reports Pages off and no description) | Settings, Pages: deploy from branch `main`, folder `/docs`. Settings, General: add description and topics; upload `docs/og.png` as the social preview. |
-| 14 | Private vulnerability reporting | It is switched off, so the button `SECURITY.md` mentions is missing | Repository Settings, Code security, enable "Private vulnerability reporting". |
+| 14 | Private vulnerability reporting | It is switched off, so the button `SECURITY.md` mentions is missing | Repository Settings, Security group, Advanced Security, "Private vulnerability reporting", Enable. |
 | 11 | Release approval | You asked that nothing is merged or published without your approval | Review the pull request. Merging to `main` publishes the release automatically. |
 | 13 | Company web proxy | The filter chains to a proxy given in `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (tested against a stand-in only). System proxy settings and PAC files are not read | Only if you use one: set the variables, run check PROXY in `EXTERNAL_VERIFICATION.md`. |
 | 12 | Dependency update pull requests | Several automated dependency pull requests are open on GitHub | Decide on each one. They are separate from this release branch. |
@@ -27,7 +27,7 @@ None known that are critical or high. Open lower-severity items are listed in `S
 ## Not built, on purpose
 Gmail, Outlook, Sheets, Slack and Notion integrations; schedules that run while the app is closed; failure notifications; automatic updates. Each would need accounts, a background service or an update server that cannot be honestly tested here. The app marks them unsupported.
 
-## Dependency update pull requests (#1 to #4)
-All four are GitHub Actions bumps (checkout 7, setup-node 7, upload-artifact 7, download-artifact 8). Their release notes were read; the Node 24 runtime and stricter download hashing are fine on GitHub's hosted runners. The same versions are applied on this branch and CI passes with them. They were not merged into main. After the owner merges this branch they can be closed.
+## Dependency update pull requests
+Open on 2026-12-27: #1 to #4 (GitHub Actions: upload-artifact 7, setup-node 7, checkout 7, download-artifact 8) and #9 to #11 (React, Playwright 1.66.1, TypeScript 7.1.2). #1 to #4 are already applied on this branch and can be closed after it is merged. #9 to #11 are **not** taken: they were opened against `main`, are not needed to fix a known vulnerability, and each needs its own test run.
 
-The step-by-step procedure for items 1 to 9 is in `EXTERNAL_VERIFICATION.md`.
+The step-by-step procedure for items 1 to 9, and backup and deletion checks, is in `EXTERNAL_VERIFICATION.md`.

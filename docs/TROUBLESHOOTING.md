@@ -27,5 +27,14 @@ Open the data folder and look at `logs/app.log`. It holds short error lines with
 **I restored a backup and nothing changed.**
 Restoring finishes the next time Dohoro starts. Quit it completely and open it again. Your earlier data is kept in a `before-restore-…` folder in the data folder.
 
+**"Dohoro could not open its database."**
+Nothing has been changed. Quit Dohoro, move the file it names (and any file beside it whose name starts the same) somewhere safe, open Dohoro, then restore your latest backup. Keep the moved file in case someone can recover it.
+
+**What deleting removes.**
+A run: its rows, outputs and downloaded files. A workflow: also its teaching recording, unless another workflow uses it. Recordings you never turned into a workflow and messages in the sample mailbox stay until **Erase my data**. Backups and exported files you saved yourself are never touched.
+
+**An imported workflow opens the wrong page.**
+Exporting removes the part of an address after `?` or `#` (placeholders and `#/` routes are kept), so private values do not travel. Edit the step's address.
+
 **Start over.**
 Settings → Erase my data.

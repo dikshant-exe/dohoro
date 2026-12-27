@@ -74,6 +74,10 @@ Two example packages you can import are in [`examples/`](examples).
 
 Details: [docs/CAPABILITIES.md](docs/CAPABILITIES.md). Honest status of every requirement: [docs/MASTER_REQUIREMENTS_AUDIT.md](docs/MASTER_REQUIREMENTS_AUDIT.md). Problems: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). Steps only the owner can do: [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md).
 
+## Your data
+
+Everything stays on your computer. The database and backups are **not encrypted**. Deleting a run or workflow removes its downloaded files too; **Settings → Erase my data** removes everything else. What to do if the app cannot open its database: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
 ## Run from the code
 
 Needs Node.js 22.13 or newer.
@@ -125,4 +129,4 @@ Free to use, with no warranty. [Terms](LICENSE) · [Privacy](docs/privacy.html) 
 
 ## Project
 
-[Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Security policy](SECURITY.md) · [Changes](CHANGELOG.md) · [Checks still to do by hand](docs/EXTERNAL_VERIFICATION.md) · [Contributing](CONTRIBUTING.md)

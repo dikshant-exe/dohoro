@@ -5,6 +5,8 @@ These checks need your computers, your accounts, your decision or your money. **
 ## Before you start
 - Never paste a password, app password, API key or certificate into a chat, an issue or a pull request. Type them only into Dohoro (or the client's own configuration) on your computer. Check screenshots for secrets before sharing them.
 - Use throwaway accounts. Send email only to addresses you own. Use made-up data.
+- **Evidence for every test**, besides what each test lists: date, commit hash, operating system and version, processor type, the installer's file name and its SHA-256 (`Get-FileHash <file>` on Windows, `shasum -a 256 <file>` on macOS, `sha256sum <file>` on Linux), and a screenshot of each failure.
+- Where things are kept (**Help, Open data folder** opens it): Windows `%APPDATA%\Dohoro`, macOS `~/Library/Application Support/Dohoro`, Linux `~/.config/Dohoro`. A computer that once ran the app under its old name, DoneOnce, may keep using that folder. Your data is in the `data` folder inside it; `server.log` sits beside it and `app.log` in `data/logs`.
 - Write results into the table below and the "Record" lines. A check you did not run stays **not run**. A check that half works is a **fail** with a note.
 - Get the build: on GitHub, open pull request 8, **Checks**, open the latest green **CI** run, scroll to **Artifacts** and download `installers-<system>`. Artifacts expire after 7 days; **Re-run all jobs** makes new ones. These builds are **unsigned**.
 - Note the commit hash of the run you downloaded from. Results apply to that build only.
@@ -16,6 +18,7 @@ These checks need your computers, your accounts, your decision or your money. **
 | ID | Check | Needed for release? | Result | Date | Commit | Notes |
 |---|---|---|---|---|---|---|
 | WIN | Install on Windows | yes | not run | | | |
+| DATA | Backup, restore and data deletion | yes | not run | | | |
 | MAC-ARM | Install on macOS, Apple chip | yes, if you ship it | not run | | | |
 | MAC-X64 | Install on macOS, Intel | yes, if you ship it | not run | | | |
 | LINUX | Install on Linux | yes, if you ship it | not run | | | |
@@ -64,11 +67,47 @@ The same steps apply to WIN, MAC-ARM, MAC-X64 and LINUX after the install instru
 
 **Fail if** it does not start, asks for an access key in its own window, loses data, leaves a process running, shows a raw error or a file path, or sends anything.
 
+**Evidence to collect:** the generic list above; a screenshot of the unknown-publisher warning, of the run page after step 3 and of History after step 6; a screenshot of Task Manager or Activity Monitor after step 8; on Linux the output of the two commands.
+
+**Platform differences**
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| File | `Setup` (installs) or `Portable` (no install) | `mac-arm64.dmg` (Apple chip) or `mac-x64.dmg` (Intel) | `.AppImage` |
+| First-run warning | SmartScreen | "Cannot be opened", then **Open Anyway** | none; needs `chmod +x` |
+| Passwords encrypted with | Windows account (DPAPI) | Keychain; it may ask permission | Secret Service (GNOME Keyring or KWallet). Without one, Settings says they are not encrypted |
+| Process check | Task Manager, Details | Activity Monitor | `ps -ef \| grep -i dohoro` |
+| Extra check | run both installers | record which chip; test Intel and Apple chip separately | sandbox commands above; which desktop (GNOME, KDE) |
+
 **Record**
 - WIN: result ______ Windows version ______ installer / portable ______ notes ______
 - MAC-ARM: result ______ macOS version ______ notes ______
 - MAC-X64: result ______ macOS version ______ notes ______
 - LINUX: result ______ distribution and version ______ notes ______
+
+## DATA: backup, restore and data deletion
+
+**Prerequisites:** an installed build on a computer or account with no Dohoro data, a browser, and made-up data only. No real accounts.
+
+**Steps**
+1. Run the sample list from WIN step 2 and 3. On the Email page add an attachment to one draft.
+2. Settings, **Download a backup**. Write down the number of workflows, runs and drafts.
+3. Delete one run in History and delete the workflow. In the data folder, look inside `data/runs` and record what is left.
+4. Settings, **Restore from a backup file**, pick the file. Quit completely. Open again. Compare the numbers and check `data` for a `before-restore-…` folder.
+5. Restore the same file again, and this time end the app from Task Manager, Activity Monitor or `kill` within a second of opening it. Open it once more.
+6. Make a copy of any text file, rename it to `.zip` and try to restore it.
+7. Download a backup, then Settings, **Erase my data**, type `ERASE`. Quit and open again. List everything under the data folder.
+8. Damage test, **only now that the folder is empty of anything you need**: quit, replace the database file in `data` (the `.db` file) with a text file of the same name, open the app. Then follow what it tells you.
+
+**Expected:** step 3 removes that run's downloaded files. Step 4 brings everything back, with drafts needing approval again and reviewed workflows needing review again. Step 5 ends with complete data, never half. Step 6 is refused and changes nothing. After step 7 no workflow, run, draft, attachment, backup copy or `before-restore-…` folder remains; the empty database and the sign-in key stay, as do `server.log`, `token.txt` and `vault.key` beside `data` (check `server.log` for personal data). Step 8 shows a message naming the database file, and the file is not changed.
+
+**Fail if** anything is lost or half restored, a draft is sendable without a new approval, a bad file replaces your data, erased data can still be found, or the damaged database is silently replaced.
+
+**Evidence to collect:** the counts before and after, a folder listing (names only) before step 7 and after it, screenshots of the messages in steps 6 and 8.
+
+**Platform differences:** on Windows a file that is still in use cannot be deleted; if Erase says so, quit, reopen and erase again, and record that it happened. On macOS and Linux this should not occur. The backup file is **not encrypted** on any system; delete your test copies afterwards.
+
+**Record:** result ______ system ______ steps failed ______
 
 ## UPGRADE: 0.8.6 to this build
 
@@ -82,6 +121,10 @@ The same steps apply to WIN, MAC-ARM, MAC-X64 and LINUX after the install instru
 5. Compare the numbers. Approve one draft and press **Deliver (simulation)**.
 
 **Expected:** same numbers, the draft is delivered to the sample mailbox. **Fail if** anything is missing, the app does not open, or a second copy with empty data appears.
+
+**Evidence to collect:** the two installers' file names, the counts, a listing of the `data` folder before and after (names only), `server.log` if anything fails.
+
+**Platform differences:** Windows installs over the old version; try the Portable build separately if you use it. On macOS drag the new app over the old one and choose **Replace**. On Linux there is nothing to install over: run the new AppImage; the data folder is shared.
 
 **Record:** result ______ system ______ before (workflows/runs/drafts) ______ after ______
 
@@ -102,6 +145,10 @@ The same steps apply to WIN, MAC-ARM, MAC-X64 and LINUX after the install instru
 
 **Fail if** anything arrives twice or without approval, the app says sent and nothing arrives, the attachment differs, or a secret appears on screen or in the logs.
 
+**Evidence to collect:** screenshots of the sign-in result, the received message (headers hidden), the Email page after sending, and `data/logs/app.log` searched for the app password (it must not be there).
+
+**Platform differences:** the sign-in is the same on every system; only where the password is encrypted differs (see Installation). On Linux without a keyring it is stored unencrypted, and Settings must say so.
+
 **Record:** result ______ steps failed ______ error text (no secrets) ______
 
 ## OUTLOOK: Outlook.com, Hotmail, Live
@@ -116,6 +163,10 @@ The same steps apply to WIN, MAC-ARM, MAC-X64 and LINUX after the install instru
 
 **Work or school Microsoft 365:** password SMTP depends on your administrator. If you have such an account and permission to test it, use server `smtp.office365.com`, port 587, "Encrypted from the start" off, and follow the GMAIL steps 2 to 5. Record it separately; a pass for one organisation says nothing about others.
 
+**Evidence to collect:** a screenshot of the warning and of the error, and the message's state on the Email page.
+
+**Platform differences:** none expected.
+
 **Record:** result ______ account type ______ error text ______
 
 ## AI: real AI service
@@ -129,6 +180,10 @@ The same steps apply to WIN, MAC-ARM, MAC-X64 and LINUX after the install instru
 4. Set a wrong key, repeat step 3. Then set a wrong address, repeat again.
 
 **Expected:** 2 fills subject and message, sends nothing. 3 describes the real steps. 4 shows a plain error without the key, and the rest of the app keeps working. **Fail if** the key appears anywhere, the app hangs for more than two minutes, or an email is sent.
+
+**Evidence to collect:** service and model names, screenshots of the draft, the explanation and each error, and a search of `app.log` for the key.
+
+**Platform differences:** none expected. A local service (Ollama) must be running on the same computer. **Supported:** only services with an OpenAI-compatible `/chat/completions` address; a provider with its own format will not work.
 
 **Record:** result ______ service and model ______ notes on draft quality ______
 
@@ -146,6 +201,10 @@ The same steps apply to WIN, MAC-ARM, MAC-X64 and LINUX after the install instru
 **Expected:** recorded steps contain no password. Dohoro stops for approval before anything that changes data. Results on the site match the rows, once each. In 4 and 5 it stops with a clear reason.
 
 **Fail if** it changes something without approval, does something twice, acts on the wrong item, reports success that did not happen, or records a password. Note when a site blocks automated browsers; that is a limit to document.
+
+**Evidence to collect:** the workflow exported as a file (check it holds no password), screenshots of the review screen, the run page and the site's own record of what changed.
+
+**Platform differences:** uses your installed Chrome or Edge. Repeat on a second system if you ship there.
 
 **Record:** result ______ site type ______ rows right/wrong ______ notes ______
 
@@ -172,25 +231,45 @@ The settings below come from each vendor's documentation and **have not been tri
 
 **Fail if** the client cannot connect, anything starts, is approved or is sent, or a removed key still works.
 
+**Evidence to collect:** the client's tool list, Settings, Agents, Recent activity, and the refusal messages. Cover the agent key in screenshots.
+
+**Platform differences:** the client's configuration file is in a different place per system; follow the vendor's page. The address is the same everywhere. A client that runs in a container, WSL or a remote machine cannot reach `127.0.0.1` on your desktop; record that as unsupported, not as a bug.
+
 **Record:** result ______ client and version ______ error text ______
 
 ## BROWSER: your own Chrome and Edge
 
 **Prerequisites:** one computer (or account) with only Chrome, one with only Edge.
-**Steps:** on each, run the sample list from WIN step 3. **Expected:** it runs. **Fail if** Dohoro cannot find the browser or rows fail. **Record:** Chrome ______ Edge ______
+**Steps:** on each, run the sample list from WIN step 3. **Expected:** it runs. **Fail if** Dohoro cannot find the browser or rows fail. **Evidence to collect:** browser name and version, a screenshot of the finished run.
+
+**Platform differences:** Edge only is the normal case on Windows. On Linux use Google's or Microsoft's own package; Flatpak or Snap browsers may not be found.
+
+**Record:** Chrome ______ Edge ______
 
 ## PROXY: company web proxy
 
 **Prerequisites:** a network that requires a plain `http://` proxy, and its address from your IT team. `https://` and SOCKS proxies, PAC files and system proxy settings are not supported.
-**Steps:** set `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` before starting Dohoro, then do SITE steps 1 to 3. **Expected:** pages load; private addresses you did not allow stay blocked. **Fail if** pages do not load or a blocked address opens. **Record:** result ______ proxy type ______
+**Steps:** set `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` before starting Dohoro, then do SITE steps 1 to 3. **Expected:** pages load; private addresses you did not allow stay blocked. **Fail if** pages do not load or a blocked address opens. **Evidence to collect:** the variables you set with the proxy address hidden, and what loaded or was blocked.
+
+**Platform differences:** set variables with `setx` or System Properties on Windows, `launchctl setenv` for apps started from the macOS Dock, and in the terminal that starts the AppImage on Linux.
+
+**Record:** result ______ proxy type ______
 
 ## LEGAL: lawyer review
 
-**Prerequisites:** `docs/terms.html`, `docs/privacy.html`, `src/lib/legal.ts`. **Steps:** a qualified lawyer reads them for your country. **Expected:** approval or written changes. **Fail if** unreviewed. **Record:** reviewer ______ date ______ outcome ______
+**Prerequisites:** `docs/terms.html`, `docs/privacy.html`, `src/lib/legal.ts`. **Steps:** a qualified lawyer reads them for your country. **Expected:** approval or written changes. **Fail if** unreviewed. **Evidence to collect:** the reviewer's written answer.
+
+**Platform differences:** none; the law depends on your country, not the system.
+
+**Record:** reviewer ______ date ______ outcome ______
 
 ## SIGN: code signing
 
-**Prerequisites:** a Windows code-signing certificate and an Apple Developer account. **Steps:** add the secrets listed in [RELEASE_BLOCKERS.md](RELEASE_BLOCKERS.md) (items 7 and 8) to the repository; re-run CI; repeat WIN and MAC. **Expected:** no unknown-publisher warning; on macOS `spctl -a -vv /Applications/Dohoro.app` says accepted. **Fail if** a warning remains. Signing has never run. **Record:** result ______
+**Prerequisites:** a Windows code-signing certificate and an Apple Developer account. **Steps:** add the secrets listed in [RELEASE_BLOCKERS.md](RELEASE_BLOCKERS.md) (items 7 and 8) to the repository; re-run CI; repeat WIN and MAC. **Expected:** no unknown-publisher warning; on macOS `spctl -a -vv /Applications/Dohoro.app` says accepted. **Fail if** a warning remains. Signing has never run. **Evidence to collect:** the output of `signtool verify /pa /v <file>` on Windows and `spctl -a -vv` on macOS.
+
+**Platform differences:** Windows and macOS need separate certificates. Linux has no signing step here; compare checksums instead.
+
+**Record:** result ______
 
 ## Release decision
 Merge pull request 8 only when you mean to publish: **a push to `main` builds and publishes the release automatically**. Before that, every check marked "yes" above should read pass. After a release, compare each download with `SHA256SUMS.txt` (`Get-FileHash <file>` on Windows, `shasum -a 256 <file>` elsewhere). The project page also needs GitHub Pages turned on (Settings, Pages, branch `main`, folder `/docs`), a description and topics.

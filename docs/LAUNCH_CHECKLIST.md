@@ -6,7 +6,8 @@ Everything the code can do is done and tested (see `MASTER_REQUIREMENTS_AUDIT.md
 - Settings > Pages > Source: "Deploy from a branch", branch `main`, folder `/docs`. The site files are already in `docs/`.
 - Settings > General: rename the repository to `dohoro`, and set the description and topics (for example `automation`, `local-first`, `playwright`, `nextjs`, `electron`).
 - Settings > General > Social preview: upload `docs/og.png`.
-- Pull requests: decide on the open Dependabot updates for GitHub Actions. Merge them one at a time and watch that the release workflow still passes.
+- Settings > Advanced Security: enable private vulnerability reporting.
+- Pull requests: decide on the open Dependabot updates (see `RELEASE_BLOCKERS.md`). Merge them one at a time and watch that the release workflow still passes.
 
 ## 2. Tests that need real accounts (use your own, never commit credentials)
 - Real mail: Settings > Email, use a throwaway mailbox and send one test message to yourself.

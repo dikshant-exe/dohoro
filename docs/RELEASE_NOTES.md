@@ -1,5 +1,12 @@
 ## New in 0.9.0 (release candidate)
 
+- **Deleting really deletes:** a deleted run takes its downloaded files with it, a deleted workflow its teaching recording, and the database is rebuilt so the text does not linger in the file.
+- **A damaged database is explained:** Dohoro names the file, says how to recover, and leaves it untouched.
+- **Shared workflows carry less:** the part of an address after `?` or `#` is removed on export, except placeholders and `#/` page routes. Check an imported workflow that relied on it.
+- **More secrets masked while recording:** card codes, PINs and one-time codes.
+- **Restored approvals are always reset**, and a half-unpacked sign-in folder can no longer replace the good copy.
+- **First-run agreement** keeps the keyboard inside it and cannot be dismissed with Escape.
+- **Node.js 22.13 or newer** is needed to run from source.
 - **Restore is stricter and survives interruption:** a backup that Dohoro could not open (for example from a newer version) is refused up front; a restore cut off part-way finishes next time; two uploads no longer disturb each other.
 - **Restore works on Windows.** It could fail with a file-permission message.
 - **Erase removes database copies too.**

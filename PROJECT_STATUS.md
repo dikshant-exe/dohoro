@@ -47,5 +47,5 @@ Never done, and not claimed anywhere: real mail provider, real AI provider, real
 3. Optional: add the signing secrets listed in `docs/RELEASE_BLOCKERS.md` (items 7 and 8). CI then signs by itself.
 4. Fix anything the checks find on this branch, run `npm run test:all`, push, and wait for green CI on all four platforms.
 5. Update `docs/V1_RELEASE_VERIFICATION.md`, `docs/RELEASE_CHECKLIST.md` and `docs/RELEASE_NOTES.md` with the real results, and bump the version to 1.0.0 in `package.json`, `package-lock.json` (lines 3 and 9) and `src/app/api/mcp/route.ts`.
-6. Merge PR #8 **only when you mean to release**: a push to `main` builds and publishes the release automatically. Afterwards close Dependabot PRs #1 to #4 (their changes are already in this branch).
+6. Merge PR #8 **only when you mean to release**: a push to `main` builds and publishes the release automatically. Afterwards close Dependabot PRs #1 to #4 (their changes are already in this branch) and decide on #9 to #11 separately.
 7. Not yet decided: whether the first public version should be 1.0.0 or stay 0.9.x until the external checks pass. My reading of the evidence is that 1.0.0 is premature until at least the installed-app, real-mail and real-website checks pass.
