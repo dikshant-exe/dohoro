@@ -34,7 +34,7 @@ const names = (file: string) => query(file, "SELECT name FROM workflows ORDER BY
  */
 function nextStart() {
   const home = mkdtempSync(join(tmpdir(), "next-start-"));
-  for (const suffix of ["", "-wal", "-shm"]) if (existsSync(join(dir, `doneonce.db${suffix}`))) copyFileSync(join(dir, `doneonce.db${suffix}`), join(home, `doneonce.db${suffix}`));
+  for (const suffix of ["", "-journal", "-wal", "-shm"]) if (existsSync(join(dir, `doneonce.db${suffix}`))) copyFileSync(join(dir, `doneonce.db${suffix}`), join(home, `doneonce.db${suffix}`));
   cpSync(join(dir, "files"), join(home, "files"), { recursive: true });
   renameSync(join(dir, "restore-pending"), join(home, "restore-pending"));
   const run = (...before: string[]) =>
@@ -171,6 +171,28 @@ describe("backup and restore", () => {
     rmSync(pendingDir(), { recursive: true, force: true });
     await db.run(sql.raw("DELETE FROM workflows"));
     void getWorkflow;
+  });
+
+  it("restores your own unfinished or very long workflow instead of refusing the whole backup", async () => {
+    const { createWorkflowFromSpec } = await import("../src/lib/store");
+    const { validateSpec } = await import("../src/lib/workflow/schema");
+    const { createBackup, stageRestore } = await import("../src/lib/backup");
+    const { pendingDir } = await import("../src/lib/restore");
+    const { db } = await import("../src/db");
+    const { sql } = await import("drizzle-orm");
+    const unfinished = { ...spec("Unfinished"), steps: [{ id: "a", kind: "navigate", label: "Open", sideEffect: "read", locators: [] }] };
+    const long = { ...spec("Long"), steps: Array.from({ length: 301 }, (_, i) => ({ id: `s${i}`, kind: "click", label: "Press", sideEffect: "read", locators: [{ strategy: "text", value: "Go" }] })) };
+    for (const s of [unfinished, long]) {
+      const c = validateSpec(s);
+      if (!c.ok) throw new Error(c.errors.join("; "));
+      await createWorkflowFromSpec(c.spec, { note: "t" });
+    }
+    await stageRestore(await createBackup());
+    const got = query(join(pendingDir(), "doneonce.db"), "SELECT spec FROM workflow_versions").map((r) => JSON.parse(String(r.spec)));
+    assert.equal(got.length, 2);
+    assert.ok(got.find((s) => s.name === "Long").steps.every((s: { approval: boolean }) => s.approval), "still hardened: every click asks first");
+    rmSync(pendingDir(), { recursive: true, force: true });
+    await db.run(sql.raw("DELETE FROM workflows"));
   });
 
   it("backs up work and files, and restores them at the next start, keeping a copy of what was there", async () => {

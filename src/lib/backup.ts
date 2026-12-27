@@ -173,7 +173,7 @@ function checkAndDisarm(dbPath: string, ownPort: string): number {
       // cannot bring in an unchecked workflow, a hostile pattern, or steps that skip approval.
       const checked = validateSpec(JSON.parse(String(row.spec)));
       if (!checked.ok) throw new Error("spec");
-      const safe = hardenImported(checked.spec, ownPort);
+      const safe = hardenImported(checked.spec, ownPort, { ownSaved: true });
       if ("error" in safe) throw new Error("spec");
       save.run(JSON.stringify(safe.spec), String(row.id));
     }

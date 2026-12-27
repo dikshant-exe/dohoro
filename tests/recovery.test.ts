@@ -3,6 +3,7 @@
  * way it happens: the server is really killed and really started again. Starts its own server on 3100.
  */
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -110,6 +111,18 @@ describe("recovery", { timeout: 400_000 }, () => {
     assert.ok(restored.reviews.length > 0 && restored.reviews.every((r: any) => r.status === "pending"), "everything needs approval again");
     assert.equal(readdirSync(data).filter((n) => n.startsWith("before-restore-")).length, 1);
     assert.equal((await api("/api/settings", undefined, session)).status, 200, "a restore does not sign you out");
+  });
+
+  it("restores a backup larger than 50 MB, sent to the running server", async () => {
+    const big = Array.from({ length: 4 }, (_, i) => join(data, "files", `large-${i}.bin`));
+    for (const file of big) writeFileSync(file, randomBytes(14 * 1024 * 1024)); // random, so it does not compress
+    const backup = await (await fetch(`${BASE}/api/backup`, { headers })).arrayBuffer();
+    assert.ok(backup.byteLength > 55 * 1024 * 1024, `${backup.byteLength}`);
+    const staged = await fetch(`${BASE}/api/backup`, { method: "POST", headers, body: backup });
+    assert.equal(staged.status, 200, await staged.clone().text());
+    assert.equal((await staged.json()).files, 4);
+    for (const file of big) rmSync(file);
+    rmSync(join(data, "restore-pending"), { recursive: true, force: true });
   });
 
   it("deleting the access-token file and restarting signs every browser and script out", async () => {

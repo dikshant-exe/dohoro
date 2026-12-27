@@ -33,8 +33,13 @@ function moveSamplePortalHere(spec: WorkflowSpec, ownPort: string): WorkflowSpec
 
 const isSample = (u: URL, port: string) => LOCAL.test(u.hostname) && u.port === port && (u.pathname === "/portal" || u.pathname.startsWith("/portal/"));
 
-export function hardenImported(spec: WorkflowSpec, ownPort: string): { spec: WorkflowSpec } | { error: string } {
-  if (spec.steps.length > 300 || spec.inputs.length > 100) return { error: "This workflow is too large to import." };
+/**
+ * `ownSaved`: a workflow coming back from your own backup. It may be unfinished (a step with no address
+ * yet) or large, and refusing it would refuse the whole backup. It is hardened all the same, and the
+ * runner still opens only web addresses on the allowed sites.
+ */
+export function hardenImported(spec: WorkflowSpec, ownPort: string, { ownSaved = false } = {}): { spec: WorkflowSpec } | { error: string } {
+  if (!ownSaved && (spec.steps.length > 300 || spec.inputs.length > 100)) return { error: "This workflow is too large to import." };
   // An example made on another port still means "the sample portal": point it at this one.
   spec = moveSamplePortalHere(spec, ownPort);
   const origins = spec.allowedOrigins.map(webUrl);
@@ -42,10 +47,10 @@ export function hardenImported(spec: WorkflowSpec, ownPort: string): { spec: Wor
   // Check the very target the runner will open, whatever it calls itself.
   const targets = spec.steps.filter((s) => s.kind === "navigate").map((s) => s.locators.find((l) => l.strategy === "url") ?? s.locators[0]);
   const urls = targets.map((t) => webUrl(t?.value ?? ""));
-  if (urls.some((u) => !u)) return { error: "This workflow tries to open something that is not a website." };
+  if (!ownSaved && urls.some((u) => !u)) return { error: "This workflow tries to open something that is not a website." };
 
   // Only a workflow that stays inside the built-in sample portal keeps its own settings.
-  const sampleOnly = urls.length > 0 && urls.every((u) => isSample(u!, ownPort)) && origins.every((u) => LOCAL.test(u!.hostname) && u!.port === ownPort);
+  const sampleOnly = urls.length > 0 && urls.every((u) => u && isSample(u, ownPort)) && origins.every((u) => LOCAL.test(u!.hostname) && u!.port === ownPort);
   return {
     spec: {
       ...spec,

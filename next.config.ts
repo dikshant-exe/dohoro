@@ -17,7 +17,9 @@ const nextConfig: NextConfig = {
       ],
     },
   ],
-  experimental: { proxyClientMaxBodySize: "50mb" },
+  // Just over the largest backup that restore accepts (LIMITS.packed). A smaller number cuts a good
+  // backup short on the way in. Each route still applies its own limit.
+  experimental: { proxyClientMaxBodySize: "201mb" },
   outputFileTracingIncludes: { "/*": ["./drizzle/**/*", "./node_modules/playwright-core/**/*"] },
   outputFileTracingExcludes: { "/*": ["./node_modules/sharp/**/*", "./node_modules/@img/**/*", "./data/**/*", "./tests/**/*", "./docs/**/*", "./electron/**/*", "./release/**/*", "./build/**/*"] },
 };
