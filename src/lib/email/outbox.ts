@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dataDir } from "@/lib/paths";
-import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { outbox } from "@/db/schema";
 import { parseCsv } from "@/lib/csv";
 import { userFile } from "@/lib/files";
 import { doNotEmail, limits, settingsDamaged } from "@/lib/settings";
-import { definitelyNotSent, mailSettings, transportFor } from "@/lib/email/smtp";
+import { definitelyNotSent, mailSettings, transportFor, unreachable } from "@/lib/email/smtp";
 
 /** Most emails in one list. Providers also cap what one account may send per day (the setting below). */
 export const MAX_EMAILS = 100;
@@ -237,6 +237,11 @@ export async function sendApproved(ids?: string[]) {
         noteSent();
         await db.update(outbox).set({ status: "sent", sentAt: new Date(), error: null }).where(eq(outbox.id, m.id));
       } catch (err) {
+        // The server cannot be reached at all: this one and the rest certainly did not go. Stop here.
+        if (unreachable(err)) {
+          await db.update(outbox).set({ status: "approved", error: "Not sent: the mail server could not be reached. Try again." }).where(eq(outbox.id, m.id));
+          break;
+        }
         const failed = definitelyNotSent(err);
         await db
           .update(outbox)
@@ -255,6 +260,9 @@ export async function sendApproved(ids?: string[]) {
 
 /** If the app closed mid-send we cannot know whether it went. */
 export async function recoverOutbox() {
+  // An email sent from the review inbox is queued only while you press Send. One still waiting means
+  // Dohoro stopped before it went: it must not wait on the Email page. The draft stays in the inbox.
+  await db.delete(outbox).where(and(eq(outbox.status, "approved"), isNotNull(outbox.reviewId)));
   await db
     .update(outbox)
     .set({ status: "uncertain", error: "Dohoro closed while sending this. Check your Sent folder before trying again." })

@@ -6,6 +6,7 @@ import { db } from "@/db";
 import {
   batchItems,
   mailboxMessages,
+  outbox,
   recordings,
   reviewItems,
   runSteps,
@@ -463,6 +464,9 @@ export async function deleteRun(id: string) {
 
 /** Returns true if some downloaded files could not be removed. */
 async function removeRun(id: string) {
+  // Emails from this run that have not gone must not go after it is deleted.
+  const drafts = (await db.select({ id: reviewItems.id }).from(reviewItems).where(eq(reviewItems.runId, id))).map((r) => r.id);
+  if (drafts.length) await db.delete(outbox).where(and(inArray(outbox.reviewId, drafts), inArray(outbox.status, ["draft", "approved", "failed"])));
   await db.delete(reviewItems).where(eq(reviewItems.runId, id));
   await db.delete(runSteps).where(eq(runSteps.runId, id));
   await db.delete(batchItems).where(eq(batchItems.runId, id));
