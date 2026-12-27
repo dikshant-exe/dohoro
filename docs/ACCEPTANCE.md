@@ -32,21 +32,30 @@ Linux sandbox, production build, not a user's computer.
 - 350 rows after that change: browser stayed between 510 and 860 MB.
 - Three 200-row runs back to back on one server: server memory after each run 608, 612 and 617 MB, from 218 MB
   at start. It levels off near 600 MB and does not return to the starting figure. Longer periods were not measured.
+- 2026-12-27, five 200-row runs back to back: 215 MB at start, then 589, 592, 591, 678 and 712 MB after each run.
+- The same, with a garbage collection forced every 20 seconds (test only): 209 MB at start, then 383, 385, 385,
+  391 and 392 MB. The JavaScript heap rose and fell without growing. So the larger figures above are memory Node
+  had not yet reclaimed, not data being kept. The app does not force collection. Not measured beyond 1,000 rows,
+  and not on Windows or macOS.
 - Very long runs are still slow by nature: rows run one at a time in one browser.
 
 ## Test results
 
-2026-12-26, local Linux: `npm run test:all` 307 of 307 passed, 0 failed, 0 skipped, 0 cancelled. Type check clean.
-Lint: 0 errors, 1 older warning (`settings/page.tsx`, hook dependency). `npm audit`: 0 vulnerabilities.
-Linux AppImage built; the packaged first-use journey passed. The build prints one notice that `desktopName`
-is not set, so some Linux desktops may not group the window with its icon.
-Upgrade check, 2026-12-25, done by hand once, from source: 0.8.6 data opened in 0.9.0 with the same counts.
+Code at commit `cca0864`; later commits change documentation only.
 
-For CI results, see the checks on pull request #8.
+- Local Linux, 2026-12-27: `npm run test:all` 316 of 316 passed, 0 failed, 0 skipped, 0 cancelled. Type check clean.
+  Lint: 0 errors, 1 older warning (`settings/page.tsx`, hook dependency). `npm audit` and `npm audit --omit=dev`:
+  0 vulnerabilities.
+- CI, both runs: every job passed. Linux 316 of 316; Windows and macOS platform jobs 185 of 185 each, 0 skipped.
+  Installers built on Windows, both Mac types and Linux, and each packaged app ran the first-use journey.
+- Local Linux AppImage built; the packaged first-use journey passed.
+- Upgrade check, 2026-12-25, done once from source, before this pass: 0.8.6 data opened in 0.9.0 with the same counts.
+
+For later CI results, see the checks on pull request #8.
 
 ## Readiness estimate
 
-**71%, unchanged.** This is a judgement, not a measurement or a formula. The areas above marked "Partly" for
+**71%, unchanged.** This is a judgement, not a measurement or a formula. The 2026-12-27 pass closed real defects, but a fresh reviewer also found five security problems that earlier passes had missed, so more may exist. The areas above marked "Partly" for
 real providers, real clients, installed apps, signing and review have not moved, because none of the external
 checks has been run. Engineering fixes in this pass do not replace them. Read the table rather than the number.
 
