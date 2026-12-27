@@ -27,7 +27,7 @@ import {
 } from "@/lib/store";
 import type { WorkflowSpec, WorkflowStep } from "@/lib/workflow/schema";
 import { batchSummary, draftOutcome, REJECTED } from "@/lib/runtime/settle";
-import { describeTarget, executeStep, StepError, withSim, type StepErrorShape } from "@/lib/runtime/interpreter";
+import { abandoned, describeTarget, executeStep, StepError, withSim, type StepErrorShape } from "@/lib/runtime/interpreter";
 
 /**
  * Persisted execution state machine.
@@ -273,7 +273,8 @@ class RunExecutor {
           if (!item) break;
           // A browser that has run many rows holds on to their memory. The clean one holds nothing
           // you need between rows, so start a new one. (Your saved sign-ins use a different one.)
-          if (session.disposable && tried.size && tried.size % ROWS_PER_BROWSER === 0) {
+          // A page given up on (it stopped answering) is closed; the next row needs a new one.
+          if (abandoned.has(page) || (session.disposable && tried.size && tried.size % ROWS_PER_BROWSER === 0)) {
             await session.close();
             session = await this.launch(spec);
             page = session.page;

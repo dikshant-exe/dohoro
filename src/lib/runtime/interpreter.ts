@@ -1,5 +1,5 @@
-import { createWriteStream, rmSync } from "node:fs";
-import { basename } from "node:path";
+import { createWriteStream, existsSync, rmSync } from "node:fs";
+import { basename, extname } from "node:path";
 import { blockedDownload, maxDownloadBytes } from "@/lib/runtime/downloads";
 import type { Frame, Locator, Page } from "playwright";
 import type { WorkflowSpec, WorkflowStep, Locator as SpecLocator } from "@/lib/workflow/schema";
@@ -303,12 +303,16 @@ function bindLocators(step: WorkflowStep, inputs: Record<string, unknown>) {
   return { locators, dynamic, value };
 }
 
+/** Pages that stopped answering. Closing takes a moment, so this is how the runner knows at once. */
+export const abandoned = new WeakSet<Page>();
+
 /** A page stuck in a loop never answers. Give up instead of waiting for ever. */
 async function deadline<T>(page: Page, ms: number, work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       reject(new StepError({ code: "page-not-responding", message: "The page stopped responding.", hint: "Check the site, then try again." }));
+      abandoned.add(page);
       void page.close().catch(() => {});
     }, ms);
   });
@@ -355,8 +359,11 @@ export function describeTarget(page: Page, step: WorkflowStep, inputs: Record<st
   return deadline(page, step.timeoutMs + 10_000, work());
 }
 
+/** A slow download is not a stuck page, so it gets much longer. */
+export const stepDeadline = (step: WorkflowStep) => (step.kind === "download" ? 600_000 : step.timeoutMs * 2 + 10_000);
+
 export function executeStep(step: WorkflowStep, ctx: ExecContext): Promise<ExecResult> {
-  return deadline(ctx.page, step.timeoutMs * 2 + 10_000, runStep(step, ctx));
+  return deadline(ctx.page, stepDeadline(step), runStep(step, ctx));
 }
 
 /**
@@ -680,7 +687,9 @@ async function runStepInner(step: WorkflowStep, ctx: ExecContext): Promise<ExecR
       if (!match) throw new StepError({ code: "locator-not-found", message: `Could not find the download control for "${step.label}".`, evidence: await captureEvidence(page) });
       const [download] = await Promise.all([page.waitForEvent("download", { timeout: step.timeoutMs }), match.locator.click()]);
       const name = basename(download.suggestedFilename().replaceAll("\\", "/")) || "download";
-      const path = `${ctx.runDir}/${name}`;
+      // Another row's file may have the same name; neither replaces the other.
+      let path = `${ctx.runDir}/${name}`;
+      for (let n = 2; existsSync(path); n++) path = `${ctx.runDir}/${name.slice(0, name.length - extname(name).length)} (${n})${extname(name)}`;
       const blocked = blockedDownload(name);
       if (blocked) {
         await download.cancel().catch(() => {});
