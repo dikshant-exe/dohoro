@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { attachmentHash, dropUnsent } from "@/lib/email/outbox";
 import { decideReview, recordApprovedFile, getRun, getReview, listReviews, patchBatchItem, patchRun } from "@/lib/store";
-import { startRun } from "@/lib/runtime/runner";
+import { isRunActive, startRun } from "@/lib/runtime/runner";
 import { settleRun } from "@/lib/runtime/settle";
 import { jsonError, messageOf, readJson } from "@/lib/api";
 
@@ -29,8 +29,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return jsonError("This action cannot be edited. Reject it and run again with the right values.");
     }
     const before = await getReview(id);
-    if (before && action !== "reject" && (await getRun(before.runId))?.status === "cancelled") {
-      return jsonError("That run was cancelled, so there is nothing to approve.", 409);
+    if (before && (await getRun(before.runId))?.status === "cancelled") {
+      return jsonError("That run was cancelled, so there is nothing to decide.", 409);
     }
     const updated = await decideReview(id, action, body.payload);
     // Approving a draft with a file approves that exact file, not whatever has that name later.
@@ -55,8 +55,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     // Your answer releases (or cancels) the action that was waiting for it.
     if (updated.kind === "structured-change" && action !== "edit") {
       if (updated.batchItemId) await patchBatchItem(updated.batchItemId, { status: "pending", finishedAt: null });
-      await patchRun(updated.runId, { status: "queued", error: null });
-      void startRun(updated.runId);
+      // Answering one row does not call off a pause, or restart a run that was cut off: Resume does.
+      const status = (await getRun(updated.runId))?.status;
+      if (status !== "paused" && status !== "interrupted") {
+        // A live run picks the row up itself; rewriting its status here would hide that it is running.
+        if (!isRunActive(updated.runId)) await patchRun(updated.runId, { status: "queued", error: null });
+        void startRun(updated.runId);
+      }
     }
     return NextResponse.json({ review: updated });
   } catch (err) {

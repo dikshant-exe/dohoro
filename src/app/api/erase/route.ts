@@ -9,9 +9,8 @@ import { jsonError, readJson } from "@/lib/api";
 import { closeProfile, profileOwner } from "@/lib/browser";
 import { logError } from "@/lib/log";
 import { dataDir } from "@/lib/paths";
-import { isRunActive } from "@/lib/runtime/runner";
+import { anyRunActive } from "@/lib/runtime/runner";
 import { readSettings, writeSettings } from "@/lib/settings";
-import { listRuns } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +19,7 @@ export async function POST(req: Request) {
   const body = (await readJson(req).catch(() => null)) as { confirm?: unknown } | null;
   if (body?.confirm !== "ERASE") return jsonError("Type ERASE to confirm.");
   const owner = profileOwner();
-  if ((owner && owner !== "signing in") || (await listRuns(200)).some((r) => isRunActive(r.id)) || (await db.select().from(outbox)).some((m) => m.status === "sending")) {
+  if ((owner && owner !== "signing in") || anyRunActive() || (await db.select().from(outbox)).some((m) => m.status === "sending")) {
     return jsonError("Something is recording, running or sending. Stop it first.", 409);
   }
   await closeProfile("signing in");

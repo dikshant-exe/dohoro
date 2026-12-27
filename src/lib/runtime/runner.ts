@@ -2,9 +2,10 @@ import type { Page } from "playwright";
 import { closeProfile, fence, isLocalOrigin, launchClean, openProfile } from "@/lib/browser";
 import { dataDir } from "@/lib/paths";
 import { friendlyError } from "@/lib/runtime/errors";
+import { dropUnsent } from "@/lib/email/outbox";
 import { approvalState, requestApproval } from "@/lib/runtime/approval";
 import { db } from "@/db";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, or } from "drizzle-orm";
 import { runSteps, runs as runsTable } from "@/db/schema";
 import {
   allSteps,
@@ -57,6 +58,7 @@ async function withdrawApprovals(runId: string) {
   for (const i of await listBatchItems(runId)) if (i.status === "awaiting-review") await patchBatchItem(i.id, { status: "cancelled" });
   for (const s of await allSteps(runId)) if (s.status === "awaiting-review") await patchStep(s.id, { status: "cancelled" });
   for (const r of await listReviews(runId)) {
+    await dropUnsent(r.id); // an email still queued from this run must not go later
     if (r.kind !== "structured-change" || r.status === "rejected") continue;
     await decideReview(r.id, "reject");
   }
@@ -122,28 +124,39 @@ export async function controlRun(runId: string, action: "pause" | "resume" | "ca
   }
 }
 
+/** Any run being carried out right now. */
+export const anyRunActive = () => executors.size > 0;
+
+/** Rows and steps marked "running" with nothing running them: the work was cut off. */
+async function settleCutOff(runId: string, spec?: WorkflowSpec) {
+  for (const s of await allSteps(runId)) {
+    if (s.status !== "running") continue;
+    const uncertain = spec?.steps.find((x) => x.id === s.stepId)?.sideEffect === "external-write";
+    await patchStep(s.id, {
+      status: uncertain ? "uncertain" : "pending",
+      error: uncertain
+        ? {
+            code: "interrupted-uncertain",
+            message: "The process stopped after this action was dispatched but before its result was confirmed.",
+            hint: "Resume the run: Dohoro checks the mailbox before doing anything again.",
+          }
+        : null,
+    });
+  }
+  for (const i of await listBatchItems(runId)) if (i.status === "running") await patchBatchItem(i.id, { status: "interrupted" });
+}
+
 /** Called on app load: a run left "running" with no live executor was interrupted. */
 export async function reconcileInterruptedRuns(): Promise<string[]> {
-  const running = await db.select().from(runsTable).where(eq(runsTable.status, "running"));
+  // "queued" after it had started: an answer given while it ran was saved just before Dohoro stopped.
+  const running = await db
+    .select()
+    .from(runsTable)
+    .where(or(eq(runsTable.status, "running"), and(eq(runsTable.status, "queued"), isNotNull(runsTable.startedAt))));
   const fixed: string[] = [];
   for (const run of running) {
     if (executors.has(run.id)) continue;
-    const spec = await getSpec(run.workflowId, run.workflowVersion);
-    for (const s of await allSteps(run.id)) {
-      if (s.status !== "running") continue;
-      const uncertain = spec?.steps.find((x) => x.id === s.stepId)?.sideEffect === "external-write";
-      await patchStep(s.id, {
-        status: uncertain ? "uncertain" : "pending",
-        error: uncertain
-          ? {
-              code: "interrupted-uncertain",
-              message: "The process stopped after this action was dispatched but before its result was confirmed.",
-              hint: "Resume the run: Dohoro checks the mailbox before doing anything again.",
-            }
-          : null,
-      });
-    }
-    for (const i of await listBatchItems(run.id)) if (i.status === "running") await patchBatchItem(i.id, { status: "interrupted" });
+    await settleCutOff(run.id, (await getSpec(run.workflowId, run.workflowVersion)) ?? undefined);
     await patchRun(run.id, { status: "interrupted" });
     fixed.push(run.id);
   }
@@ -232,6 +245,8 @@ class RunExecutor {
     }
 
     const simulate = typeof (run.input as Record<string, unknown>).__simulate === "string" ? String((run.input as Record<string, unknown>).__simulate) : undefined;
+    // Left over from an earlier attempt that broke off: only one executor works on a run at a time.
+    await settleCutOff(this.runId, spec);
     await patchRun(this.runId, { status: "running", startedAt: run.startedAt ?? new Date(), error: null });
     let session: Awaited<ReturnType<RunExecutor["launch"]>>;
     try {
