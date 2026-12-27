@@ -21,7 +21,12 @@ export default function Agree() {
   const shown = needed && pathname !== "/legal" && !pathname.startsWith("/portal");
   // A modal dialog keeps the keyboard and screen readers inside it until you have answered.
   useEffect(() => {
-    if (shown && !dialog.current?.open) dialog.current?.showModal();
+    if (!shown) return;
+    if (!dialog.current?.open) dialog.current?.showModal();
+    // Refusing the key itself: Chromium ignores onCancel on a second Escape and closes anyway.
+    const stay = (e: KeyboardEvent) => e.key === "Escape" && e.preventDefault();
+    window.addEventListener("keydown", stay);
+    return () => window.removeEventListener("keydown", stay);
   }, [shown]);
   if (!shown) return null;
 
@@ -30,7 +35,7 @@ export default function Agree() {
       ref={dialog}
       aria-labelledby="agree-title"
       onCancel={(e) => e.preventDefault()}
-      // Chromium closes on a second Escape whatever onCancel says, so it is opened again.
+      // For any other way of closing it, such as a phone's back gesture, it is opened again.
       onClose={() => dialog.current?.showModal()}
       className="m-auto w-[calc(100%-2rem)] max-w-md rounded-lg bg-[var(--bg-raised)] p-0 text-[var(--ink)] shadow-xl backdrop:bg-black/50"
     >
