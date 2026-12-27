@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Panel, PanelHead, Btn, StatusChip, inputCls } from "@/components/ui";
 import { call } from "@/lib/client";
+import { readCsvFile } from "@/lib/csv";
 import type { WorkflowSpec } from "@/lib/workflow/schema";
 import type { MappingEntry } from "@/lib/preflight";
 
@@ -87,7 +88,7 @@ function Setup() {
   );
 
   const onFile = (file: File) => {
-    file.text().then((text) => runPreflight(text, file.name));
+    readCsvFile(file).then((text) => runPreflight(text, file.name), (e: Error) => setError(e.message));
   };
 
   const startRun = async () => {

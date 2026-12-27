@@ -12,6 +12,22 @@ export interface ParsedCsv {
   errors: { line: number; message: string }[];
 }
 
+/**
+ * Far more than any run or email list allows (5,000 rows), and few enough that reading a file cannot
+ * use up the memory: each row is held with every column.
+ */
+const MAX_COLUMNS = 200;
+const MAX_LINES = 10_000;
+
+/** A file's text, or an error if it is not UTF-8: guessing would change people's names unnoticed. */
+export async function readCsvFile(file: Blob): Promise<string> {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+  } catch {
+    throw new Error("This file is not saved as UTF-8, so letters such as é would come out wrong. In your spreadsheet, save it as “CSV UTF-8” and choose it again.");
+  }
+}
+
 /** RFC4180-ish parser with quoted fields, embedded commas/newlines and BOM handling. */
 export function parseCsv(text: string): ParsedCsv {
   const src = text.replace(/^\uFEFF/, "");
@@ -21,15 +37,22 @@ export function parseCsv(text: string): ParsedCsv {
   let inQuotes = false;
   let line = 1;
   let quoteLine = 0;
+  const tooBig = (message: string): ParsedCsv => ({ headers: [], rows: [], errors: [{ line, message }] });
   for (let i = 0; i < src.length; i++) {
-    const c = src[i];
+    let c = src[i];
+    // A lone carriage return ends a line too (older Mac files).
+    if (c === "\r" && !inQuotes && src[i + 1] !== "\n") c = "\n";
+    if (row.length >= MAX_COLUMNS) return tooBig(`This file has more than ${MAX_COLUMNS} columns. Remove the ones you do not need.`);
+    if (rows.length > MAX_LINES) return tooBig(`This file has more than ${MAX_LINES.toLocaleString("en-US")} rows. Split it into smaller files.`);
     if (c === "\n") line++;
     if (inQuotes) {
       if (c === '"') {
         if (src[i + 1] === '"') { field += '"'; i++; }
         else inQuotes = false;
       } else field += c;
-    } else if (c === '"') {
+    } else if (c === '"' && !field.trim()) {
+      // Only a quote that starts a value opens a quoted one: 5" pipe is just text.
+      field = "";
       inQuotes = true;
       quoteLine = line;
     } else if (c === ",") {

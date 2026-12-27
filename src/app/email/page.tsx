@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Panel, PanelHead, StatusChip, Btn, Field, inputCls } from "@/components/ui";
-import { parseCsv } from "@/lib/csv";
+import { parseCsv, readCsvFile } from "@/lib/csv";
 import { call } from "@/lib/client";
 
 interface Message {
@@ -133,7 +133,10 @@ export default function EmailPage() {
               accept=".csv,text/csv"
               aria-label="CSV file"
               className="max-w-full text-sm"
-              onChange={(e) => void e.target.files?.[0]?.text().then(setCsv)}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) readCsvFile(file).then((text) => (setError(""), setCsv(text)), (err: Error) => setError(err.message));
+              }}
             />
             <textarea
               className={`${inputCls} font-mono text-xs`}

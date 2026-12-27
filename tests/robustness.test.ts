@@ -50,3 +50,50 @@ describe("a restore after a crash", () => {
     rmSync(home, { recursive: true, force: true });
   });
 });
+
+describe("odd and oversized files", () => {
+  it("refuses a CSV too wide or too long to hold, without building it first", async () => {
+    const { parseCsv } = await import("../src/lib/csv");
+    const header = Array.from({ length: 5000 }, (_, i) => `c${i}`).join(",");
+    const wide = parseCsv(`${header}\n${"x\n".repeat(100_000)}`);
+    assert.match(wide.errors[0]!.message, /more than 200 columns/);
+    assert.equal(wide.rows.length, 0);
+    assert.match(parseCsv(`a\n${"x\n".repeat(50_000)}`).errors[0]!.message, /more than 10,000 rows/);
+    assert.equal(parseCsv(`a\n${"x\n".repeat(5000)}`).rows.length, 5000);
+  });
+
+  it("keeps rows apart when a value holds a lone quote mark", async () => {
+    const { parseCsv } = await import("../src/lib/csv");
+    const got = parseCsv('name,item,email\nAnn,5" pipe,ann@x.com\nBob,bolt,bob@x.com\nCat,6" pipe,cat@x.com\n');
+    assert.deepEqual(got.rows.map((r) => [r.name, r.item]), [["Ann", '5" pipe'], ["Bob", "bolt"], ["Cat", '6" pipe']]);
+    assert.equal(parseCsv('a,b\n1, "x, y"\n').rows[0]!.b, "x, y");
+  });
+
+  it("reads old Mac line endings", async () => {
+    const { parseCsv } = await import("../src/lib/csv");
+    assert.deepEqual(parseCsv("name,email\rA,a@x.com\rB,b@x.com\r").rows.map((r) => r.email), ["a@x.com", "b@x.com"]);
+  });
+
+  it("says so instead of garbling a file that is not UTF-8", async () => {
+    const { readCsvFile } = await import("../src/lib/csv");
+    assert.equal(await readCsvFile(new Blob(["name\nRenée\n"])), "name\nRenée\n");
+    await assert.rejects(readCsvFile(new Blob([Buffer.from("name\nRen\xe9e\n", "latin1")])), /not saved as UTF-8/);
+  });
+
+  it("keeps two uploaded files whose long names begin alike", async () => {
+    process.env.DONEONCE_DATA = temp();
+    const { saveUserFile, listUserFiles } = await import("../src/lib/files");
+    const start = "счёт-".repeat(30);
+    saveUserFile(`${start}ALPHA.pdf`, new Uint8Array([1]));
+    saveUserFile(`${start}BETA.pdf`, new Uint8Array([2]));
+    assert.equal(listUserFiles().length, 2);
+  });
+
+  it("keeps a recorded action whose value or link is too long, and asks for the value later", async () => {
+    const { sanitizeEvent } = await import("../src/lib/recorder/events");
+    const e = sanitizeEvent({ seq: 1, ts: "t", origin: "http://a", url: "http://a/", type: "fill", value: "x".repeat(20_000), target: { tag: "textarea", href: `data:${"y".repeat(5000)}` } });
+    assert.equal(e.redacted, true);
+    assert.equal(e.value, undefined);
+    assert.equal(e.target?.href, undefined);
+  });
+});

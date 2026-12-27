@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { dataDir } from "@/lib/paths";
@@ -21,7 +22,9 @@ export function saveUserFile(name: string, bytes: Uint8Array) {
   // File systems refuse very long names; keep the extension.
   if (Buffer.byteLength(safe) > 200) {
     const ext = extname(safe).slice(0, 20);
-    safe = [...safe.slice(0, safe.length - ext.length)].slice(0, 45).join("") + ext;
+    // The mark keeps two long names that begin alike from replacing one another.
+    const mark = createHash("sha256").update(safe).digest("hex").slice(0, 8);
+    safe = `${[...safe.slice(0, safe.length - ext.length)].slice(0, 40).join("")}-${mark}${ext}`;
   }
   // Names that Windows cannot hold would also make a backup impossible to restore.
   safe = safe.replace(/[. ]+$/, "");
