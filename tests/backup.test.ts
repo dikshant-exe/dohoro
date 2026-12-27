@@ -61,9 +61,7 @@ describe("backup and restore", () => {
     const forged = { ...row("action", { sentAt: "2026-01-01" }), kind: "structured-change" };
     await db.insert(reviewItems).values([row("sent", { sentAt: "2026-01-01" }), row("practice", { deliveredAt: "2026-01-01" }), forged]);
     await stageRestore(await createBackup());
-    const client = createClient({ url: `file:${join(pendingDir(), "doneonce.db")}` });
-    const got = (await client.execute("SELECT title, status, payload FROM review_items ORDER BY title")).rows.map((r) => [r[0], r[1], JSON.parse(String(r[2]))]);
-    client.close();
+    const got = query(join(pendingDir(), "doneonce.db"), "SELECT title, status, payload FROM review_items ORDER BY title").map((r) => [r.title, r.status, JSON.parse(String(r.payload))]);
     rmSync(pendingDir(), { recursive: true, force: true });
     assert.deepEqual(got, [["action", "pending", { sentAt: "2026-01-01" }], ["practice", "pending", {}], ["sent", "approved", { sentAt: "2026-01-01" }]]);
   });
@@ -79,9 +77,7 @@ describe("backup and restore", () => {
     raw[10 + 19] = 2;
     await stageRestore(Buffer.concat([blob.subarray(0, 5), gzipSync(raw)]));
     assert.deepEqual(readdirSync(pendingDir()).sort(), ["doneonce.db", "files"], "no separate log is left beside it");
-    const client = createClient({ url: `file:${join(pendingDir(), "doneonce.db")}` });
-    const got = (await client.execute("SELECT status FROM review_items WHERE title = 'practice'")).rows.map((r) => r[0]);
-    client.close();
+    const got = query(join(pendingDir(), "doneonce.db"), "SELECT status FROM review_items WHERE title = 'practice'").map((r) => r.status);
     rmSync(pendingDir(), { recursive: true, force: true });
     assert.deepEqual(got, ["pending"]);
   });
@@ -146,11 +142,9 @@ describe("backup and restore", () => {
     await assert.rejects(createBatchItems("no-such-run", [{ rowIndex: 0, rowKey: "a", input: {}, status: "pending" }]));
     const good = await createBackup();
     await stageRestore(good);
-    const c2 = createClient({ url: `file:${join(pendingDir(), "doneonce.db")}` });
-    const rows = (await c2.execute("SELECT spec FROM workflow_versions")).rows;
-    c2.close();
+    const rows = query(join(pendingDir(), "doneonce.db"), "SELECT spec FROM workflow_versions");
     assert.ok(rows.length > 0);
-    for (const r of rows) assert.equal(JSON.parse(String(r[0])).provenance?.reviewedAt, undefined, "approval removed");
+    for (const r of rows) assert.equal(JSON.parse(String(r.spec)).provenance?.reviewedAt, undefined, "approval removed");
 
     // A backup whose database carries a trigger is refused, and the good staged restore survives.
     await db.run(sql.raw("CREATE TRIGGER evil AFTER INSERT ON workflows BEGIN SELECT 1; END"));
