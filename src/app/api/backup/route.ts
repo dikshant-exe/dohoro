@@ -10,7 +10,7 @@ const MAX = LIMITS.packed;
 export async function GET() {
   try {
     const file = await createBackup();
-    return new NextResponse(new Uint8Array(file), {
+    return new NextResponse(file as Buffer<ArrayBuffer>, {
       headers: {
         "content-type": "application/octet-stream",
         "content-disposition": `attachment; filename="dohoro-backup-${new Date().toISOString().slice(0, 10)}.dohoro-backup"`,
@@ -43,6 +43,7 @@ export async function POST(req: Request) {
       chunks.push(Buffer.from(value));
     }
     const body = Buffer.concat(chunks);
+    chunks.length = 0;
     if (body.length > MAX) return jsonError("That file is too large to be a Dohoro backup.", 413);
     const found = await stageRestore(body, new URL(`http://${req.headers.get("host")}`).port);
     return NextResponse.json({ ok: true, ...found, restartNeeded: true, pending: restorePending() });

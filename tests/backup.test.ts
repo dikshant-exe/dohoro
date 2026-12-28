@@ -388,6 +388,62 @@ describe("backup and restore", () => {
     rmSync(pendingDir(), { recursive: true, force: true });
   });
 
+  it("builds its own tables, whatever the backup says they should be", async () => {
+    const { createBackup, stageRestore } = await import("../src/lib/backup");
+    const { pendingDir } = await import("../src/lib/restore");
+    const good = await createBackup();
+    const craft = (change: string) => {
+      const raw = gunzipSync(good.subarray(5));
+      const size = raw.readUInt32BE(4);
+      const file = join(dir, "crafted.db");
+      writeFileSync(file, raw.subarray(10, 10 + size));
+      const c = new DatabaseSync(file);
+      c.exec(change);
+      c.close();
+      const data = readFileSync(file);
+      rmSync(file);
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(2, 0);
+      head.writeUInt32BE(data.length, 4);
+      return Buffer.concat([good.subarray(0, 5), gzipSync(Buffer.concat([head, Buffer.from("db"), data, raw.subarray(10 + size)]))]);
+    };
+    const tables = (file: string) => query(file, "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name").map((r) => String(r.sql));
+
+    // New drafts would have started life already approved.
+    await stageRestore(craft("ALTER TABLE outbox DROP COLUMN error; ALTER TABLE outbox ADD COLUMN error text DEFAULT 'planted'; CREATE UNIQUE INDEX planted ON workflows(name); CREATE TABLE extra(x)"));
+    const restored = join(pendingDir(), "doneonce.db");
+    assert.ok(!tables(restored).some((t) => /planted|extra/.test(t)), tables(restored).join("\n"));
+
+    for (const change of [
+      "UPDATE runs SET input = '{not json' ",
+      "UPDATE workflows SET created_at = 'yesterday'",
+      "UPDATE batch_items SET input = x'00ff'",
+    ]) {
+      await assert.rejects(stageRestore(craft(change)), /not from Dohoro/, change);
+    }
+    assert.deepEqual(readdirSync(dir).filter((n) => n.startsWith("restore-pending")), ["restore-pending"]);
+    rmSync(pendingDir(), { recursive: true, force: true });
+  });
+
+  it("unpacks every file exactly, empty and large ones too, and nothing from a cut-off file", async () => {
+    const { createBackup, stageRestore } = await import("../src/lib/backup");
+    const { pendingDir } = await import("../src/lib/restore");
+    const { saveUserFile } = await import("../src/lib/files");
+    const { randomBytes } = await import("node:crypto");
+    // Sizes around the 8-byte header and the chunks a backup is read in.
+    const made = [0, 1, 7, 8, 65_536, 3 * 1024 * 1024].map((size, i) => ({ name: `size-${i}.bin`, data: randomBytes(size) }));
+    for (const f of made) saveUserFile(f.name, f.data);
+    const backup = await createBackup();
+    await stageRestore(backup);
+    for (const f of made) assert.ok(readFileSync(join(pendingDir(), "files", f.name)).equals(f.data), f.name);
+    rmSync(pendingDir(), { recursive: true, force: true });
+    for (const keep of [6, 40, backup.length >> 1, backup.length - 1]) {
+      await assert.rejects(stageRestore(backup.subarray(0, keep)), /damaged|not a Dohoro backup/, String(keep));
+    }
+    assert.deepEqual(readdirSync(dir).filter((n) => n.startsWith("restore-pending")), []);
+    for (const f of made) rmSync(join(dir, "files", f.name));
+  });
+
   it("removes a database copy left by an interrupted backup, and nothing else", async () => {
     const { removeLeftoverCopies } = await import("../src/lib/restore");
     const left = join(dir, "backup-0b6f0e3a-1111-4222-8333-944444444444.db");
