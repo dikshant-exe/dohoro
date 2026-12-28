@@ -69,7 +69,7 @@ jobs:
       - run: npm test
       - run: npm run test:all
         env:
-          DONEONCE_TEST_FILES: schedule,email,recovery,fuzz
+          DONEONCE_TEST_FILES: schedule,email,recovery,fuzz,lifecycle,downloads,runner
 
   build:
     needs: test
