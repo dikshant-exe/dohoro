@@ -1,7 +1,7 @@
 /** A list run in a real browser, against a page that stops answering. */
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -9,6 +9,9 @@ import { describe, it } from "node:test";
 const dir = mkdtempSync(join(tmpdir(), "runner-"));
 process.env.DONEONCE_DATA = dir;
 process.env.DONEONCE_DB = join(dir, "doneonce.db");
+
+process.env.DONEONCE_HEADLESS = "1";
+process.env.DONEONCE_KEY = Buffer.alloc(32, 3).toString("base64");
 
 describe("a list run", { timeout: 120_000 }, () => {
   it("opens a new page for the next row when one row's page stops answering", async () => {
@@ -46,5 +49,34 @@ describe("a list run", { timeout: 120_000 }, () => {
     const items = await store.listBatchItems(run.id);
     assert.deepEqual(items.slice(1).map((i) => i.status), ["completed", "completed"], JSON.stringify(items.map((i) => i.error)));
     assert.notEqual(items[0]!.status, "completed");
+  });
+});
+
+describe("the Dohoro browser", { timeout: 120_000 }, () => {
+  const profile = join(dir, "browser-profile");
+
+  it("is given to only one of two requests made at once", async () => {
+    const { openProfile, closeProfileAndLock } = await import("../src/lib/browser");
+    const results = await Promise.allSettled([openProfile("first"), openProfile("second")]);
+    assert.deepEqual(results.map((r) => r.status), ["fulfilled", "rejected"]);
+    await closeProfileAndLock();
+  });
+
+  it("does not stay open when it is closed while still starting", async () => {
+    const { openProfile, closeProfile, closeProfileAndLock, profileOwner } = await import("../src/lib/browser");
+    const opening = openProfile("teaching");
+    await closeProfile("teaching");
+    await assert.rejects(opening, /closed while it was opening/);
+    assert.equal(profileOwner(), null);
+    await closeProfileAndLock();
+  });
+
+  it("encrypts the sign-ins before quitting", async () => {
+    const { openProfile } = await import("../src/lib/browser");
+    const { shutdown } = await import("../src/lib/shutdown");
+    await openProfile("signing in");
+    await shutdown();
+    assert.equal(existsSync(profile), false, "no plain folder is left");
+    assert.ok(existsSync(`${profile}.enc`));
   });
 });

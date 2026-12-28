@@ -24,6 +24,14 @@ export async function start() {
     console.error(message);
     throw err;
   }
+  // The desktop app asks before it quits (it cannot send a signal that works on Windows).
+  const parent = (process as NodeJS.Process & { parentPort?: { on(event: "message", run: (e: { data?: unknown }) => void): void } }).parentPort;
+  if (parent) {
+    const { shutdown } = await import("@/lib/shutdown");
+    parent.on("message", (e) => {
+      if (e.data === "shutdown") void shutdown().catch((err) => logError("shutdown", err)).finally(() => process.exit(0));
+    });
+  }
   // A crash can leave the browser's plain sign-in folder behind. Lock it again now.
   const { lockProfile } = await import("@/lib/profile-vault");
   lockProfile(dataDir("browser-profile"));

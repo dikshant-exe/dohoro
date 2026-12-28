@@ -10,6 +10,7 @@ const serverDir = app.isPackaged ? join(process.resourcesPath, "server") : join(
 
 let server;
 let win;
+let ready = false; // the server has answered, so it can be asked to shut down
 
 // The app used to be called DoneOnce. Keep using that folder if it has your data.
 const oldData = join(app.getPath("appData"), "DoneOnce");
@@ -80,7 +81,7 @@ async function waitForServer() {
     try {
       // Another program could be sitting on our port. Only a server that knows the token gets it.
       const challenge = randomBytes(16).toString("hex");
-      const res = await fetch(`${URL_BASE}/api/health?challenge=${challenge}`);
+      const res = await fetch(`${URL_BASE}/api/health?challenge=${challenge}`, { signal: AbortSignal.timeout(2000) });
       if (res.ok && (await res.json()).proof === createHmac("sha256", token()).update(challenge).digest("hex")) return;
     } catch {}
     await new Promise((r) => setTimeout(r, 200));
@@ -120,9 +121,23 @@ else {
     win?.focus();
   });
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", () => {
+  let stopped = false;
+  let asked = false;
+  app.on("before-quit", (event) => {
     app.isQuitting = true;
-    server?.kill();
+    // Still starting, or already gone: nothing is open that needs closing properly.
+    if (stopped || !ready || !server?.pid) return void server?.kill();
+    // Let the server close the Dohoro browser and encrypt its sign-ins before it goes.
+    event.preventDefault();
+    if (asked) return;
+    asked = true;
+    const done = () => {
+      stopped = true;
+      app.quit();
+    };
+    server.once("exit", done);
+    server.postMessage("shutdown");
+    setTimeout(() => (server.kill(), done()), 20_000);
   });
 
   app.whenReady().then(async () => {
@@ -143,6 +158,7 @@ else {
     try {
       startServer();
       await waitForServer();
+      ready = true;
       // Closed while still starting: no window to open, and nothing has gone wrong.
       if (app.isQuitting) return;
       win = new BrowserWindow({

@@ -88,7 +88,7 @@ export async function launchClean(allowedOrigins: readonly string[] = []) {
 }
 
 // The saved profile (your sign-ins) can only be open once at a time.
-const state = globalThis as typeof globalThis & { __donceProfile?: { owner: string; context: BrowserContext } | null; __donceLocking?: Promise<unknown> };
+const state = globalThis as typeof globalThis & { __donceProfile?: { owner: string; context: BrowserContext } | null; __donceLocking?: Promise<unknown>; __donceOpening?: Promise<void> };
 
 export const profileOwner = () => state.__donceProfile?.owner ?? null;
 
@@ -97,11 +97,15 @@ export async function openProfile(owner: string, allowedOrigins: readonly string
     throw new Error(`The Dohoro browser is already in use (${state.__donceProfile.owner}). Close it or wait for it to finish.`);
   }
   const held = { owner, context: null as unknown as BrowserContext };
-  const guard = await startGuard(allowedOrigins);
+  // Claimed before the first wait, so two requests at once cannot both get through.
   state.__donceProfile = held;
-  // The last session may still be encrypting its sign-ins. Never open a half-packed profile.
-  await state.__donceLocking?.catch(() => {});
+  let opened = () => {};
+  state.__donceOpening = new Promise<void>((r) => (opened = r));
+  let guard: Awaited<ReturnType<typeof startGuard>> | undefined;
   try {
+    guard = await startGuard(allowedOrigins);
+    // The last session may still be encrypting its sign-ins. Never open a half-packed profile.
+    await state.__donceLocking?.catch(() => {});
     // Opening an empty browser over sign-ins that could not be unpacked would overwrite them on close.
     if (!unlockProfile(dataDir("browser-profile")) && stillSealed(dataDir("browser-profile"))) {
       throw new Error("Your saved website sign-ins could not be unpacked, and were left as they are. Free some disk space and try again, or use Settings, Sign out of all websites, to start over.");
@@ -115,24 +119,39 @@ export async function openProfile(owner: string, allowedOrigins: readonly string
         viewport: null,
         acceptDownloads: true,
         // Every connection goes through the filtering proxy (src/lib/netguard.ts).
-        proxy: guard.proxy,
+        proxy: guard!.proxy,
         // A page must not keep a background script alive that could reach around the request policy.
         serviceWorkers: "block",
       }),
     );
+    const context = held.context;
+    context.on("close", () => {
+      void guard!.close();
+      if (state.__donceProfile === held) state.__donceProfile = null;
+      // Sign-ins are encrypted at rest whenever the browser is closed.
+      if (!state.__donceProfile) state.__donceLocking = lockProfileWhenClosed(dataDir("browser-profile"));
+    });
+    // Stop or Discard pressed while it was still starting: there was nothing to close then.
+    if (state.__donceProfile !== held) {
+      await context.close().catch(() => {});
+      throw new Error("The Dohoro browser was closed while it was opening.");
+    }
+    await fence(context, allowedOrigins);
+    return context;
   } catch (err) {
-    state.__donceProfile = null;
-    await guard.close();
-    throw err;
-  }
-  await fence(held.context, allowedOrigins);
-  held.context.on("close", () => {
-    void guard.close();
     if (state.__donceProfile === held) state.__donceProfile = null;
-    // Sign-ins are encrypted at rest whenever the browser is closed.
-    if (!state.__donceProfile) state.__donceLocking = lockProfileWhenClosed(dataDir("browser-profile"));
-  });
-  return held.context;
+    await guard?.close();
+    throw err;
+  } finally {
+    opened();
+  }
+}
+
+/** For quitting: close the browser, including one still starting, and wait until sign-ins are encrypted. */
+export async function closeProfileAndLock() {
+  await closeProfile();
+  await state.__donceOpening;
+  await state.__donceLocking?.catch(() => {});
 }
 
 export async function closeProfile(owner?: string) {

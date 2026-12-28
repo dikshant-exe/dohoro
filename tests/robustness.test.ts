@@ -1,7 +1,7 @@
 /** Things that go wrong outside the happy path: a crash mid-write, odd files, huge input. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -95,5 +95,27 @@ describe("odd and oversized files", () => {
     assert.equal(e.redacted, true);
     assert.equal(e.value, undefined);
     assert.equal(e.target?.href, undefined);
+  });
+});
+
+describe("saved website sign-ins", () => {
+  it("are kept through a start that has no key, and unlock when it is back", async () => {
+    const home = temp();
+    process.env.DONEONCE_DATA = home;
+    const key = Buffer.alloc(32, 9).toString("base64");
+    process.env.DONEONCE_KEY = key;
+    const { lockProfile, unlockProfile } = await import("../src/lib/profile-vault");
+    const profile = join(home, "browser-profile");
+    mkdirSync(profile);
+    writeFileSync(join(profile, "Cookies"), "signed in");
+    assert.equal(lockProfile(profile), "locked");
+    delete process.env.DONEONCE_KEY;
+    process.env.DONEONCE_KEY_STATE = "unavailable";
+    assert.equal(unlockProfile(profile), false);
+    delete process.env.DONEONCE_KEY_STATE;
+    process.env.DONEONCE_KEY = key;
+    assert.equal(unlockProfile(profile), true);
+    assert.equal(readFileSync(join(profile, "Cookies"), "utf8"), "signed in");
+    delete process.env.DONEONCE_KEY;
   });
 });

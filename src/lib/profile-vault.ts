@@ -87,8 +87,9 @@ export function unlockProfile(profile: string): boolean {
   }
   const plain = openBytes(readFileSync(file));
   if (!plain) {
-    logError("profile", "Could not unlock saved website sign-ins (key missing or changed). Starting with none.");
-    renameSync(file, `${file}.unreadable`);
+    // The key can be missing for one start only (a locked keyring, a refused keychain prompt), so the
+    // encrypted copy stays where it is. "Sign out of all websites" removes it for good.
+    logError("profile", "Could not unlock saved website sign-ins (key missing or changed). They were left as they are.");
     return false;
   }
   try {
