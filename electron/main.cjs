@@ -116,9 +116,13 @@ else {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === "clipboard-sanitized-write" || permission === "notifications"));
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "clipboard-sanitized-write" || permission === "notifications");
   });
+  let reopen = false;
   app.on("second-instance", () => {
-    win?.restore();
-    win?.focus();
+    // Opened again while still closing: start afresh once this one has finished.
+    if (app.isQuitting) return void (reopen = true);
+    if (!win || win.isDestroyed()) return;
+    win.restore();
+    win.focus();
   });
   app.on("window-all-closed", () => app.quit());
   let stopped = false;
@@ -132,7 +136,9 @@ else {
     if (asked) return;
     asked = true;
     const done = () => {
+      if (stopped) return;
       stopped = true;
+      if (reopen) app.relaunch();
       app.quit();
     };
     server.once("exit", done);
@@ -174,6 +180,8 @@ else {
       win.webContents.session.webRequest.onBeforeSendHeaders({ urls: [`${URL_BASE}/*`] }, (details, callback) => {
         callback({ requestHeaders: { ...details.requestHeaders, Authorization: `Bearer ${token()}` } });
       });
+      // Windows logging off or shutting down does not send "before-quit". Close properly if there is time.
+      win.on("session-end", () => app.quit());
       await win.loadURL(URL_BASE);
       if (process.env.DONEONCE_SMOKE) {
         // Used by the release build to prove the packaged app really starts.

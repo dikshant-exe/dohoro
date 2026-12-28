@@ -5,7 +5,7 @@
  * It uses its own empty data folder and leaves yours alone. Port 47821 must be free.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,11 +32,25 @@ async function start() {
   }
   throw new Error("The app did not start.");
 }
-async function stop() {
+/** Asks the app to quit the way a person would. On Windows `kill` ends it dead, so its window is closed instead. */
+function askToQuit() {
+  if (process.platform !== "win32") return void app.kill();
+  try {
+    execFileSync("taskkill", ["/pid", String(app.pid)], { stdio: "ignore" });
+  } catch {
+    // No window to close yet; asked again shortly.
+  }
+}
+async function stop({ properly = false } = {}) {
   if (app && app.exitCode === null && !app.signalCode) {
     const gone = new Promise((r) => app.once("exit", r));
-    app.kill();
-    const closed = await Promise.race([gone.then(() => true), wait(20_000).then(() => false)]);
+    let asking;
+    if (properly) {
+      askToQuit();
+      if (process.platform === "win32") asking = setInterval(askToQuit, 1000);
+    } else app.kill();
+    const closed = await Promise.race([gone.then(() => true), wait(30_000).then(() => false)]);
+    clearInterval(asking);
     if (!closed) {
       app.kill("SIGKILL");
       await gone;
@@ -103,20 +117,46 @@ try {
   await stop();
 
   // Quitting with the Dohoro browser open has to close it properly and encrypt the sign-ins.
-  // Windows gives a script no way to ask an app to quit, so that one is checked by hand there.
+  await start();
+  await api("/api/browser", { url: BASE });
+  await wait(2000);
+  await stop({ properly: true });
+  const plain = join(data, "browser-profile");
+  if (existsSync(`${plain}.enc`)) {
+    assert.equal(existsSync(plain), false, "sign-ins were left unencrypted after quitting");
+    done("quit with the browser open: sign-ins encrypted, no plain copy left");
+  } else {
+    // No keychain here, so nothing is encrypted. A browser that was cut off leaves its lock behind (not on Windows).
+    assert.ok(process.platform !== "win32", "Windows always has a key store, so the sign-ins must be encrypted");
+    assert.equal(readdirSync(plain).includes("SingletonLock"), false, "the browser was cut off: not closed, and sign-ins not encrypted");
+    done("quit with the browser open: browser closed properly (no keychain, so not encrypted)");
+  }
+
+  // Opened again while it is still closing: it has to start once the old one has gone, not vanish.
   if (process.platform !== "win32") {
     await start();
     await api("/api/browser", { url: BASE });
-    await stop();
-    const plain = join(data, "browser-profile");
-    if (existsSync(`${plain}.enc`)) {
-      assert.equal(existsSync(plain), false, "sign-ins were left unencrypted after quitting");
-      done("quit with the browser open: sign-ins encrypted, no plain copy left");
-    } else {
-      // No keychain here, so nothing is encrypted. A browser that was cut off leaves its lock behind.
-      assert.equal(readdirSync(plain).includes("SingletonLock"), false, "the browser was not closed properly");
-      done("quit with the browser open: browser closed properly (no keychain, so not encrypted)");
+    const first = app;
+    const gone = new Promise((r) => first.once("exit", r));
+    first.kill();
+    await wait(30);
+    const second = spawn(program, [`--user-data-dir=${profile}`, ...(process.platform === "linux" ? ["--no-sandbox"] : [])], { stdio: "ignore", env: { ...process.env, DONEONCE_SMOKE: "" } });
+    await gone;
+    try {
+      await wait(8000);
+      assert.equal(await up(), true, "Dohoro opened while closing did not start");
+      done("opened again while closing: it started afresh");
+    } finally {
+      second.kill();
+      try {
+        execFileSync("pkill", ["-f", "--", `--user-data-dir=${profile}`]);
+      } catch {
+        // nothing left to end
+      }
+      for (let i = 0; i < 100 && (await up()); i++) await wait(200);
     }
+    first.stdout.destroy();
+    first.stderr.destroy();
   }
 
   // Closed the moment the server answers, while the window is still being made.
