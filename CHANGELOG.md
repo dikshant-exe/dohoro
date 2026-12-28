@@ -6,6 +6,8 @@ The full list for every version is in [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES
 
 - Stricter backup and restore, with the same tests on Windows, macOS and Linux.
 - Deleting removes downloaded files and teaching recordings.
+- Fixed data loss and wrong-send risks in restore, email approvals, CSV reading, run control and saved sign-ins.
+- A push to `main` now makes a draft release; nothing is public until you publish it.
 - Security fixes: forged approvals in backups, partial sign-in folders, address data in exports, masking of card and one-time codes, deleted text left in the database.
 - A damaged database is named and left untouched.
 - Accessibility fixes, including the first-run agreement.

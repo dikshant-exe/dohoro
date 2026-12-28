@@ -1,5 +1,11 @@
 ## New in 0.9.0 (release candidate)
 
+- **Backups you can rely on:** a restore after a crash no longer risks a damaged database, and large or unfinished data no longer makes a backup that cannot be restored.
+- **Email is safer after problems:** an approval left over from a crash, cancel or delete can no longer be sent later, and if the mail server cannot be reached the unsent emails stay approved for you to try again.
+- **Runs behave as told:** approving a draft no longer undoes Pause, a cancelled run stays cancelled, and one page that hangs no longer fails every row after it.
+- **CSV files must be UTF-8** (in Excel, "CSV UTF-8"), with at most 200 columns and 10,000 lines.
+- **A second download with the same name** is saved as `name (2)` instead of replacing the first.
+- **Saved sign-ins** are kept when the keychain is unavailable for one start, and are encrypted when you quit with the Dohoro browser open.
 - **Deleting really deletes:** a deleted run takes its downloaded files with it, a deleted workflow its teaching recording, and the database is rebuilt so the text does not linger in the file.
 - **A damaged database is explained:** Dohoro names the file, says how to recover, and leaves it untouched.
 - **Shared workflows carry less:** the part of an address after `?` or `#` is removed on export, except placeholders and `#/` page routes. Check an imported workflow that relied on it.

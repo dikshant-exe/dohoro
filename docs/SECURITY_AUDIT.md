@@ -144,6 +144,12 @@ A separate read-only reviewer was given the code and asked to break it. It repor
 | The extension and server missed card codes, PINs and one-time codes | One shared rule in both; the server masks them again | `unit` |
 | Deleted or discarded text stayed readable in the database file | The database is rebuilt (`VACUUM`) after deletions. It runs best-effort: a failure is logged, and the disk itself may still hold old blocks | `deletion` |
 
+| A safety or restored database could be damaged by a journal left after a crash | Side files are copied with the safety copy and removed before the swap | `robustness` |
+| An email approved before a crash, cancel or delete stayed ready to send | The pending send is removed | `lifecycle` |
+| Sign-ins were set aside for good if the key was missing for one start, and stayed unencrypted if you quit with the browser open | The encrypted copy is left alone; quitting closes the browser and encrypts first | `robustness`, `runner`, packaged check |
+| Two requests at once could both open the sign-in profile | The profile is claimed before the first wait | `runner` |
+| Every push to `main` published installers and replaced published ones | Draft releases only; a published release is never changed | not run: the workflow only runs on `main` |
+
 Also fixed: deleting a run left its downloaded files, and deleting a workflow left its teaching recording (`deletion`); a damaged database gave only a failed start, now a message naming the file, which is not touched (`recovery`); restore checks left a database copy locked on Windows, now closed deterministically, and no restore test is skipped there.
 
 Kept until "Erase my data": recordings that were never compiled, and messages in the sample mailbox.

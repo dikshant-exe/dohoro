@@ -15,6 +15,7 @@ A value that changes from record to record is written `{{name}}` (letters, digit
 
 ## CSV files
 
+- Save the file as UTF-8 (in Excel: "CSV UTF-8"). Other encodings are refused rather than read wrongly. A file may have up to 200 columns and 10,000 lines.
 - The first row is the header. Quoted fields, commas and line breaks inside quotes, and a leading byte-order mark are handled (Tested).
 - Dohoro suggests which column fills which input (email-like columns to email inputs, matching names otherwise). You can change every choice or use a fixed value instead of a column.
 - **Check before running** looks at every row and reports: missing columns, empty required values, badly formed email addresses, attachments that cannot be found, and duplicate rows. Rows with problems are listed with the row number and a plain explanation. They are never dropped silently (Tested).
