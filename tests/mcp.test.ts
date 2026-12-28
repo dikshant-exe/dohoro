@@ -252,4 +252,14 @@ describe("the official MCP SDK client", () => {
     assert.equal(prepared.status, "preflight-blocked", JSON.stringify(prepared));
     assert.equal((await tool("get_run_status", { runId: prepared.runId })).structuredContent.status, "preflight-blocked");
   });
+
+  it("matches CSV columns itself when an agent sends none, and explains a badly shaped mapping", async () => {
+    const workflow = (await api("/api/workflows", JSON.parse(example))).json.workflowIds[0];
+    const csv = "client_name,contact_email,invoice_number\nAurora Bakery,billing@aurorabakery.example,INV-1041\n";
+    const prepared = (await tool("prepare_run", { workflowId: workflow, csv })).structuredContent;
+    assert.equal(prepared.eligible, 1, JSON.stringify(prepared));
+    const bad = await tool("prepare_run", { workflowId: workflow, csv, mapping: { recipient: "contact_email" } });
+    assert.equal(bad.isError, true);
+    assert.match(bad.content[0].text, /mapping for "recipient" must look like/);
+  });
 });

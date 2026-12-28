@@ -98,6 +98,9 @@ export function applyMapping(
   const expanded = rows.map((row) => {
     const r: CsvRow = { ...row };
     for (const [inputId, entry] of Object.entries(mapping)) {
+      if ((entry?.kind !== "column" && entry?.kind !== "fixed") || typeof entry.value !== "string") {
+        throw new Error(`The mapping for "${inputId}" must look like {"kind":"column","value":"a CSV column"} or {"kind":"fixed","value":"text"}.`);
+      }
       if (entry.kind === "column") {
         columnMapping[inputId] = entry.value;
       } else {

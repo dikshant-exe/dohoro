@@ -3,7 +3,7 @@ import { createBatchItems, createRun, deleteRun, createStepRows, getRun, getSpec
 import { controlRun } from "@/lib/runtime/runner";
 import { jsonError, messageOf, readJson } from "@/lib/api";
 import { parseCsv, preflight } from "@/lib/csv";
-import { applyMapping, duplicateKeyFor, type MappingEntry } from "@/lib/preflight";
+import { applyMapping, duplicateKeyFor, suggestMapping, type MappingEntry } from "@/lib/preflight";
 import { ATTACHMENT_INDEX } from "@/lib/portal/data";
 import { declaredOnly, validateRunInput } from "@/lib/validate";
 import { allowed, audit, recentAudit } from "@/lib/mcp-audit";
@@ -58,7 +58,10 @@ const TOOLS = [
         workflowId: { type: "string" },
         inputs: { type: "object" },
         csv: { type: "string" },
-        mapping: { type: "object" },
+        mapping: {
+          type: "object",
+          description: 'How CSV columns fill the inputs: {"<input id>": {"kind": "column", "value": "<column name>"} or {"kind": "fixed", "value": "text with {{column}}"}}. Left out, columns are matched automatically.',
+        },
         csvName: { type: "string" },
       },
       required: ["workflowId"],
@@ -109,7 +112,8 @@ async function callTool(name: string, args: Record<string, unknown>, agentId?: s
         if (parsed.rows.length === 0) throw new Error("The file has a header but no rows to run.");
         const maxRows = limits().maxRows;
         if (parsed.rows.length > maxRows) throw new Error(`That file has ${parsed.rows.length} rows. The limit is ${maxRows} at a time.`);
-        const mapping = (args.mapping ?? {}) as Record<string, MappingEntry>;
+        // Without a mapping the columns are matched the same way the app suggests them.
+        const mapping = (args.mapping ?? suggestMapping(parsed.headers, parsed.rows, spec.inputs.map((i) => ({ id: i.id, type: i.type })))) as Record<string, MappingEntry>;
         const { rows, columnMapping } = applyMapping(parsed.rows, mapping);
         const result = preflight({
           rows,
