@@ -102,6 +102,23 @@ try {
   done("second start: the restore was applied and the earlier data kept aside");
   await stop();
 
+  // Quitting with the Dohoro browser open has to close it properly and encrypt the sign-ins.
+  // Windows gives a script no way to ask an app to quit, so that one is checked by hand there.
+  if (process.platform !== "win32") {
+    await start();
+    await api("/api/browser", { url: BASE });
+    await stop();
+    const plain = join(data, "browser-profile");
+    if (existsSync(`${plain}.enc`)) {
+      assert.equal(existsSync(plain), false, "sign-ins were left unencrypted after quitting");
+      done("quit with the browser open: sign-ins encrypted, no plain copy left");
+    } else {
+      // No keychain here, so nothing is encrypted. A browser that was cut off leaves its lock behind.
+      assert.equal(readdirSync(plain).includes("SingletonLock"), false, "the browser was not closed properly");
+      done("quit with the browser open: browser closed properly (no keychain, so not encrypted)");
+    }
+  }
+
   // Closed the moment the server answers, while the window is still being made.
   for (let i = 0; i < 3; i++) {
     await start();

@@ -108,7 +108,7 @@ export async function openProfile(owner: string, allowedOrigins: readonly string
     await state.__donceLocking?.catch(() => {});
     // Opening an empty browser over sign-ins that could not be unpacked would overwrite them on close.
     if (!unlockProfile(dataDir("browser-profile")) && stillSealed(dataDir("browser-profile"))) {
-      throw new Error("Your saved website sign-ins could not be unpacked, and were left as they are. Free some disk space and try again, or use Settings, Sign out of all websites, to start over.");
+      throw new Error("Your saved website sign-ins could not be unpacked, and were left as they are. Unlock your computer's keychain or keyring, or free some disk space, then restart Dohoro and try again, or use Settings, Sign out of all websites, to start over.");
     }
     held.context = await firstAvailable((channel) =>
       chromium.launchPersistentContext(dataDir("browser-profile"), {
