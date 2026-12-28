@@ -168,6 +168,9 @@ Kept until "Erase my data": recordings that were never compiled, and messages in
 - Database and backups are unencrypted (see above). Whether to add database encryption is a product decision.
 - No external penetration test; no bug bounty.
 - Sign-in data is plain on disk while the browser is open.
+- Request bodies up to 201 MB are accepted (so that large backups can be restored), and a large backup needs
+  several times its size in memory.
+- A deliberately altered backup that SQLite still judges sound can be restored.
 
 ## Reporting a problem
 

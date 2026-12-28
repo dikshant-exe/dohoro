@@ -28,6 +28,10 @@ None known that are critical or high. Open lower-severity items are listed in `S
 Gmail, Outlook, Sheets, Slack and Notion integrations; schedules that run while the app is closed; failure notifications; automatic updates. Each would need accounts, a background service or an update server that cannot be honestly tested here. The app marks them unsupported.
 
 ## Dependency update pull requests
-Open on 2026-12-27: #1 to #4 (GitHub Actions: upload-artifact 7, setup-node 7, checkout 7, download-artifact 8) and #9 to #11 (React, Playwright 1.66.1, TypeScript 7.1.2). #1 to #4 are already applied on this branch and can be closed after it is merged. #9 to #11 are **not** taken: they were opened against `main`, are not needed to fix a known vulnerability, and each needs its own test run.
+Open on 2026-12-28: #1 to #4 (GitHub Actions: upload-artifact 7, setup-node 7, checkout 7, download-artifact 8) and #9 to #11 (React, Playwright 1.66.1, TypeScript 7.1.2). #1 to #4 are already applied on this branch and can be closed after it is merged. #9 to #11 are **not** taken. Tested on 2026-12-28:
+
+- **#9 React: do not merge as it is.** It moves `react` to 19.3.1 and leaves `react-dom` at 19.2.6, and React refuses to start with two different versions. Moving both together passed type check, build and the 166 unit tests (browser tests not run); no benefit that would justify it before 1.0.
+- **#10 Playwright 1.66.1: wait.** Type check, build, unit and browser tests passed, but with the browser 1.63 ships, because the new one could not be downloaded here. Run the full CI with its own browser before taking it.
+- **#11 TypeScript 7.1.2: do not merge.** Type check and build fail (`baseUrl` was removed) and lint crashes.
 
 The step-by-step procedure for items 1 to 9, and backup and deletion checks, is in `EXTERNAL_VERIFICATION.md`.

@@ -39,23 +39,37 @@ Linux sandbox, production build, not a user's computer.
   and not on Windows or macOS.
 - Very long runs are still slow by nature: rows run one at a time in one browser.
 
+- 2026-12-28, backup and check of the backup, incompressible attachments: 1 MB of backup took 62 ms (server
+  127 MB); 31 MB took 0.8 s (370 MB); 141 MB took 3.6 s to make and 1.3 s to check (791 MB). About 400 MB of
+  attachments was refused with "too large to back up", and nothing was changed.
+- 2026-12-28, 25 backup, restore and restart cycles with 3,000 workflows: same counts, database check "ok".
+  Each restore keeps a full copy of the earlier data, so disk use grows until those are deleted.
+- 2026-12-28, 400 deliberately altered databases inside well-formed backups: 93 refused, 307 accepted because
+  SQLite still judged them sound. Accidental damage to a backup file is caught by its compression checksum;
+  a deliberately altered one may be accepted.
+- 2026-12-28, two 200-row runs: server 216 MB at start, then 463 and 537 MB. No worse than the figures above.
+
 ## Test results
 
-Code at commit `cca0864`; later commits change documentation only.
+Code at commit `6ffc50c`; later commits change documentation only.
 
-- Local Linux, 2026-12-27: `npm run test:all` 316 of 316 passed, 0 failed, 0 skipped, 0 cancelled. Type check clean.
+- Local Linux, 2026-12-28: `npm run test:all` 339 of 339 passed, 0 failed, 0 skipped, 0 cancelled. Type check clean.
   Lint: 0 errors, 1 older warning (`settings/page.tsx`, hook dependency). `npm audit` and `npm audit --omit=dev`:
-  0 vulnerabilities.
-- CI, both runs: every job passed. Linux 316 of 316; Windows and macOS platform jobs 185 of 185 each, 0 skipped.
-  Installers built on Windows, both Mac types and Linux, and each packaged app ran the first-use journey.
-- Local Linux AppImage built; the packaged first-use journey passed.
-- Upgrade check, 2026-12-25, done once from source, before this pass: 0.8.6 data opened in 0.9.0 with the same counts.
+  0 vulnerabilities. A pattern search of the Git history for keys and tokens found none.
+- CI: Linux 339 of 339; Windows platform job 218 of 218; installers built on Windows, both Mac types and Linux,
+  and each packaged app ran the first-use journey. Every job passed in at least one of the two runs for the
+  commit; in each run one Apple Silicon job was cancelled because GitHub had no machine for it.
+- Quitting with the Dohoro browser open left only encrypted sign-ins on the Intel Mac runner and on Linux with a
+  real keyring. The other Linux and Apple Silicon runners had no keychain: the browser closed properly. Not
+  checked automatically on Windows.
+- Upgrade check, 2026-12-28, from source: data made by 0.8.6 (`main`) opened unchanged in 0.9.0, and a 0.8.6
+  backup restored. 0.8.6 could also still open the data afterwards.
 
 For later CI results, see the checks on pull request #8.
 
 ## Readiness estimate
 
-**71%, unchanged.** This is a judgement, not a measurement or a formula. The 2026-12-27 pass closed real defects, but a fresh reviewer also found five security problems that earlier passes had missed, so more may exist. The areas above marked "Partly" for
+**71%, unchanged.** This is a judgement, not a measurement or a formula. The 2026-12-28 pass fixed 22 more defects, several of which could lose data or send an email that should not have gone. That makes the app better, and also shows that earlier passes missed serious problems, so more may exist. The areas above marked "Partly" for
 real providers, real clients, installed apps, signing and review have not moved, because none of the external
 checks has been run. Engineering fixes in this pass do not replace them. Read the table rather than the number.
 

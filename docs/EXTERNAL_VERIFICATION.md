@@ -99,6 +99,8 @@ The same steps apply to WIN, MAC-ARM, MAC-X64 and LINUX after the install instru
 7. Download a backup, then Settings, **Erase my data**, type `ERASE`. Quit and open again. List everything under the data folder.
 8. Damage test, **only now that the folder is empty of anything you need**: quit, replace the database file in `data` (the `.db` file) with a text file of the same name, open the app. Then follow what it tells you.
 
+Also, on Windows especially: open the Dohoro browser from Settings, sign in to any website, quit Dohoro with that browser still open, and check that `data` holds `browser-profile.enc` and no `browser-profile` folder.
+
 **Expected:** step 3 removes that run's downloaded files. Step 4 brings everything back, with drafts needing approval again and reviewed workflows needing review again. Step 5 ends with complete data, never half. Step 6 is refused and changes nothing. After step 7 no workflow, run, draft, attachment, backup copy or `before-restore-…` folder remains; the empty database and the sign-in key stay, as do `server.log`, `token.txt` and `vault.key` beside `data` (check `server.log` for personal data). Step 8 shows a message naming the database file, and the file is not changed.
 
 **Fail if** anything is lost or half restored, a draft is sendable without a new approval, a bad file replaces your data, erased data can still be found, or the damaged database is silently replaced.
