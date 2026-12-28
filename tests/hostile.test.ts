@@ -130,7 +130,8 @@ describe("hostile input", () => {
     const res = await fetch(`${BASE}/api/files`, { method: "POST", headers: { authorization: "Bearer test-token" }, body: form });
     assert.equal(res.status, 200);
     const { saved } = await res.json();
-    assert.match(saved[0], /^a{45}\.txt$/);
+    // Forty characters, then a mark taken from the whole name, so two long names cannot collide.
+    assert.match(saved[0], /^a{40}-[0-9a-f]{8}\.txt$/);
   });
 
   it("cannot be framed and does not load anything from outside", async () => {
