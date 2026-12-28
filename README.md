@@ -103,7 +103,7 @@ npm run test:all
 
 It starts its own servers on port 3100 with empty data. Nothing is sent outside your computer.
 
-Every push to `main` runs the tests and rebuilds the downloads.
+Every push to `main` runs the tests, builds the installers and saves them as a draft release, which is public only once someone publishes it.
 Raise `version` in `package.json` to publish a new release instead of replacing the last one.
 
 ## MCP

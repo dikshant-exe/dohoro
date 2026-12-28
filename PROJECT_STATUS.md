@@ -20,7 +20,7 @@
 - **Automation:** Playwright 1.63 drives Chrome, Edge or bundled Chromium. Every automation browser connects through a local filtering proxy (`src/lib/netguard.ts`, `src/lib/netpolicy.ts`).
 - **Desktop:** Electron 45 packaged with electron-builder for Windows, macOS (Apple Silicon and Intel) and Linux. The server runs in a utility process. Electron fuses are set.
 - **Agents:** an MCP endpoint (`POST /api/mcp`) with per-agent keys, scopes, run isolation and an audit log.
-- **Tests and CI:** `npm run test:all` (type check, lint, build, several separate test runs). `.github/workflows/ci.yml` runs on pull requests and branch pushes and **cannot publish**. `release.yml` publishes only on a push to `main`.
+- **Tests and CI:** `npm run test:all` (type check, lint, build, several separate test runs). `.github/workflows/ci.yml` runs on pull requests and branch pushes and **cannot publish**. `release.yml` runs only for `main` and saves a draft release; a person publishes it.
 - Where to look: `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`.
 
 ## Completed functionality
@@ -47,5 +47,5 @@ Never done, and not claimed anywhere: real mail provider, real AI provider, real
 3. Optional: add the signing secrets listed in `docs/RELEASE_BLOCKERS.md` (items 7 and 8). CI then signs by itself.
 4. Fix anything the checks find on this branch, run `npm run test:all`, push, and wait for green CI on all four platforms.
 5. Update `docs/V1_RELEASE_VERIFICATION.md`, `docs/RELEASE_CHECKLIST.md` and `docs/RELEASE_NOTES.md` with the real results, and bump the version to 1.0.0 in `package.json`, `package-lock.json` (lines 3 and 9) and `src/app/api/mcp/route.ts`.
-6. Merge PR #8 **only when you mean to release**: a push to `main` builds and publishes the release automatically. Afterwards close Dependabot PRs #1 to #4 (their changes are already in this branch) and decide on #9 to #11 separately.
+6. Merge PR #8 when the work is ready: a push to `main` builds a **draft** release, and you press "Publish release" when you mean to release. Afterwards close Dependabot PRs #1 to #4 (their changes are already in this branch) and decide on #9 to #11 separately.
 7. Not yet decided: whether the first public version should be 1.0.0 or stay 0.9.x until the external checks pass. My reading of the evidence is that 1.0.0 is premature until at least the installed-app, real-mail and real-website checks pass.

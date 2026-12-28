@@ -20,7 +20,7 @@ None known that are critical or high. Open lower-severity items are listed in `S
 | 9 | Legal review | Terms and privacy text has not been read by a lawyer | Have a qualified lawyer review `docs/terms.html`, `docs/privacy.html` and `src/lib/legal.ts`. Questions for them: liability wording, the sending-email-to-third-parties responsibilities, privacy law that applies where you operate, and the licence. |
 | 10 | GitHub Pages, description, topics, social preview | The GitHub API refuses these from this environment (checked: the repository reports Pages off and no description) | Settings, Pages: deploy from branch `main`, folder `/docs`. Settings, General: add description and topics; upload `docs/og.png` as the social preview. |
 | 14 | Private vulnerability reporting | It is switched off, so the button `SECURITY.md` mentions is missing | Repository Settings, Security group, Advanced Security, "Private vulnerability reporting", Enable. |
-| 11 | Release approval | You asked that nothing is merged or published without your approval | Review the pull request. Merging to `main` publishes the release automatically. |
+| 11 | Release approval | You asked that nothing is merged or published without your approval | Review the pull request. Merging to `main` only makes a draft release; you publish it. |
 | 13 | Company web proxy | The filter chains to a proxy given in `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (tested against a stand-in only). System proxy settings and PAC files are not read | Only if you use one: set the variables, run check PROXY in `EXTERNAL_VERIFICATION.md`. |
 | 12 | Dependency update pull requests | Several automated dependency pull requests are open on GitHub | Decide on each one. They are separate from this release branch. |
 

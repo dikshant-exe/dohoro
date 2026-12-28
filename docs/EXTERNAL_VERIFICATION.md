@@ -272,7 +272,7 @@ The settings below come from each vendor's documentation and **have not been tri
 **Record:** result ______
 
 ## Release decision
-Merge pull request 8 only when you mean to publish: **a push to `main` builds and publishes the release automatically**. Before that, every check marked "yes" above should read pass. After a release, compare each download with `SHA256SUMS.txt` (`Get-FileHash <file>` on Windows, `shasum -a 256 <file>` elsewhere). The project page also needs GitHub Pages turned on (Settings, Pages, branch `main`, folder `/docs`), a description and topics.
+Merging pull request 8 builds the installers into a **draft** release that only you can see. Check the drafted files, and press "Publish release" only once every check marked "yes" above reads pass. After publishing, compare each download with `SHA256SUMS.txt` (`Get-FileHash <file>` on Windows, `shasum -a 256 <file>` elsewhere). The project page also needs GitHub Pages turned on (Settings, Pages, branch `main`, folder `/docs`), a description and topics.
 
 ## Network filter: what it does and does not do
 - Every page the automation browser opens goes through a small filter on this computer, protected by a random password. It refuses private and local addresses (your router, company intranet, Dohoro itself, cloud metadata) unless that exact site is one you typed or allowed.

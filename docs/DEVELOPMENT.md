@@ -16,4 +16,4 @@
 
 **Adding a migration:** change `src/db/schema.ts`, run `npx drizzle-kit generate`, and extend `tests/backup.test.ts` if old data must still open.
 
-**Releases:** a push to `main` runs the tests, builds Windows, macOS (Apple Silicon and Intel) and Linux installers, and publishes a GitHub release named after `package.json` `version`. Work on a branch and merge only when ready to publish.
+**Releases:** a push to `main` runs the tests, builds Windows, macOS (Apple Silicon and Intel) and Linux installers, and saves them in a **draft** GitHub release named after `package.json` `version`. Check the files, then press "Publish release" on the Releases page. A published release is never overwritten: raise the version to release again.

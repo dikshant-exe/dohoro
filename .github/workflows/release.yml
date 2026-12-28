@@ -1,4 +1,5 @@
-# Tests the app, builds it for Windows, Mac and Linux, and puts the files on the Releases page.
+# Tests the app, builds it for Windows, Mac and Linux, and puts the files in a draft on the Releases page.
+# Nothing is public until a person presses "Publish release" there.
 name: Release
 on:
   push:
@@ -10,7 +11,8 @@ permissions:
 
 concurrency:
   group: release
-  cancel-in-progress: true
+  # Never stop a run half way through uploading.
+  cancel-in-progress: false
 
 jobs:
   test:
@@ -105,8 +107,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="v$(node -p "require('./package.json').version")"
-          if gh release view "$version" >/dev/null 2>&1; then
-            gh release upload "$version" files/* --clobber
-          else
-            gh release create "$version" files/* --target "$GITHUB_SHA" --title "Dohoro $version" --notes-file docs/RELEASE_NOTES.md
-          fi
+          draft=$(gh release view "$version" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          case "$draft" in
+            none) gh release create "$version" files/* --draft --target "$GITHUB_SHA" --title "Dohoro $version" --notes-file docs/RELEASE_NOTES.md ;;
+            true)
+              gh release upload "$version" files/* --clobber
+              gh release edit "$version" --target "$GITHUB_SHA" --notes-file docs/RELEASE_NOTES.md ;;
+            # Files people have already downloaded are never swapped. Raise the version to release again.
+            *) echo "::warning::$version is already published, so nothing was changed. Raise the version in package.json to make a new release." ;;
+          esac
