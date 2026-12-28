@@ -25,7 +25,7 @@ Your computer has no secure password store available (some Linux setups), or you
 Open the data folder and look at `logs/app.log`. It holds short error lines with passwords and keys removed. Do not post private data in a public issue.
 
 **I restored a backup and nothing changed.**
-Restoring finishes the next time Dohoro starts. Quit it completely and open it again. Your earlier data is kept in a `before-restore-…` folder in the data folder.
+Restoring finishes the next time Dohoro starts. Quit it completely and open it again. Your earlier data is kept in a `before-restore-…` folder in the data folder. Each restore adds one, and each holds a full copy of your data and attachments. Delete old ones yourself once you are sure you do not need them; **Delete all** removes them too.
 
 **"Dohoro could not open its database."**
 Nothing has been changed. Quit Dohoro, move the file it names (and any file beside it whose name starts the same) somewhere safe, open Dohoro, then restore your latest backup. Keep the moved file in case someone can recover it.
