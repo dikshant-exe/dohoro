@@ -124,4 +124,58 @@ describe("runs and what waits on them", () => {
     assert.deepEqual(rows.map((r) => r.status), ["approved", "approved", "approved"]);
     assert.equal(rows.filter((r) => /could not be reached/.test(r.error ?? "")).length, 1, "it stopped at the first");
   });
+
+  it("will not change the answer to an action that was already carried out", async () => {
+    const { db, schema, store } = await load();
+    const run = await waitingRun("completed");
+    assert.equal((await decide(run.review, "approve")).status, 200);
+    await new Promise((r) => setTimeout(r, 300));
+    const { eq } = await import("drizzle-orm");
+    await db.update(schema.reviewItems).set({ payload: { stepId: "a" } }).where(eq(schema.reviewItems.id, run.review));
+    await db.insert(schema.runSteps).values({ runId: run.id, batchItemId: run.one, index: 0, stepId: "a", actionKind: "click", status: "completed" });
+    await db.update(schema.runs).set({ status: "completed" }).where(eq(schema.runs.id, run.id));
+    await store.patchBatchItem(run.one, { status: "completed" });
+    for (const action of ["reject", "approve"]) assert.equal((await decide(run.review, action)).status, 409, action);
+    assert.equal((await store.getReview(run.review))!.status, "approved");
+    assert.equal(await statusOf(run.id), "completed");
+    assert.equal((await itemsOf(run.id))[0], "completed");
+  });
+
+  it("will not let a draft be changed or rejected while its email is going out", async () => {
+    const { db, schema, store } = await load();
+    const { writeSettings } = await import("../src/lib/settings");
+    const send = await import("../src/app/api/inbox/[id]/send/route");
+    let release = () => {};
+    let reached = () => {};
+    const inFlight = new Promise<void>((r) => (reached = r));
+    const server = new SMTPServer({
+      authOptional: true,
+      disabledCommands: ["STARTTLS", "AUTH"],
+      onData: (stream, _session, done) => {
+        stream.resume();
+        release = () => done();
+        reached();
+      },
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const port = (server.server.address() as { port: number }).port;
+    writeSettings({ smtp: { host: "127.0.0.1", port, secure: false, user: "", password: "", fromName: "S", fromAddress: "s@example.com" } });
+    await db.delete(schema.outbox);
+    const run = await store.createRun({ workflowId, workflowVersion: 1, mode: "single", input: {} });
+    const review = await store.createReview({ runId: run.id, kind: "message-draft", title: "D", recipient: "a@example.com", payload: { subject: "S", body: "Hello" } });
+    await store.decideReview(review.id, "approve");
+    const sending = send.POST(new Request("http://127.0.0.1/api", { method: "POST" }), { params: Promise.resolve({ id: review.id }) });
+    await inFlight;
+    const { inbox } = await load();
+    for (const body of [{ action: "reject" }, { action: "edit", payload: { subject: "S", body: "Different words" } }]) {
+      const res = await inbox.POST(new Request("http://127.0.0.1/api", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ id: review.id }) });
+      assert.equal(res.status, 409, body.action);
+    }
+    release();
+    assert.equal((await sending).status, 200);
+    const after = (await store.getReview(review.id))!;
+    assert.equal(after.status, "approved");
+    assert.equal(after.payload.body, "Hello", "the record shows the words that were sent");
+    server.close();
+  });
 });

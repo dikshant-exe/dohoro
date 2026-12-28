@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { attachmentHash, dropUnsent } from "@/lib/email/outbox";
-import { decideReview, recordApprovedFile, getRun, getReview, listReviews, patchBatchItem, patchRun } from "@/lib/store";
+import { decideReview, recordApprovedFile, getRun, getReview, listReviews, patchBatchItem, patchRun, stepCarriedOut } from "@/lib/store";
 import { isRunActive, startRun } from "@/lib/runtime/runner";
 import { settleRun } from "@/lib/runtime/settle";
+import { sendingDrafts } from "@/lib/email/in-flight";
 import { jsonError, messageOf, readJson } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +32,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const before = await getReview(id);
     if (before && (await getRun(before.runId))?.status === "cancelled") {
       return jsonError("That run was cancelled, so there is nothing to decide.", 409);
+    }
+    if (sendingDrafts.has(id)) return jsonError("This email is being sent right now, so it can no longer change.", 409);
+    const stepId = before?.kind === "structured-change" ? before.payload.stepId : undefined;
+    if (before && typeof stepId === "string" && (await stepCarriedOut(before.runId, before.batchItemId, stepId))) {
+      return jsonError("This action has already been carried out, or is being, so your answer can no longer change.", 409);
     }
     const updated = await decideReview(id, action, body.payload);
     // Approving a draft with a file approves that exact file, not whatever has that name later.

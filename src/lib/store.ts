@@ -328,6 +328,16 @@ export async function patchBatchItem(id: string, patch: Partial<typeof batchItem
 
 /* ----------------------------------------------------------------------- reviews */
 
+/** True once a run has done, or is doing, the step an approval was asked for. */
+export async function stepCarriedOut(runId: string, batchItemId: string | null, stepId: string) {
+  const [row] = await db
+    .select({ id: runSteps.id })
+    .from(runSteps)
+    .where(and(eq(runSteps.runId, runId), batchItemId ? eq(runSteps.batchItemId, batchItemId) : isNull(runSteps.batchItemId), eq(runSteps.stepId, stepId), inArray(runSteps.status, ["running", "completed", "uncertain"])))
+    .limit(1);
+  return Boolean(row);
+}
+
 export async function createReview(input: {
   runId: string;
   batchItemId?: string;
