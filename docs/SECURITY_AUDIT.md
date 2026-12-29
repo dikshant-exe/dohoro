@@ -148,7 +148,12 @@ A separate read-only reviewer was given the code and asked to break it. It repor
 | An email approved before a crash, cancel or delete stayed ready to send | The pending send is removed | `lifecycle` |
 | Sign-ins were set aside for good if the key was missing for one start, and stayed unencrypted if you quit with the browser open | The encrypted copy is left alone; quitting closes the browser and encrypts first | `robustness`, `runner`, packaged check |
 | Two requests at once could both open the sign-in profile | The profile is claimed before the first wait | `runner` |
-| Every push to `main` published installers and replaced published ones | Draft releases only; a published release is never changed | not run: the workflow only runs on `main` |
+| Every push to `main` published installers and replaced published ones | Draft releases only; a published release is never changed | the script, against a stand-in for `gh`, in `robustness`; never run on `main` |
+
+| A restored backup kept its own table definitions, so a planted default or index changed later behaviour | Rows are copied into tables this version builds | `backup` |
+| Unreadable values in a restored database broke whole pages | Refused at restore | `backup` |
+| A draft could be edited or rejected while its email was going out; an action could be rejected after it ran | Both refused | `lifecycle` |
+| Saving a long list made every other database write fail as "locked" | Saved as one atomic batch | `lifecycle` |
 
 Also fixed: deleting a run left its downloaded files, and deleting a workflow left its teaching recording (`deletion`); a damaged database gave only a failed start, now a message naming the file, which is not touched (`recovery`); restore checks left a database copy locked on Windows, now closed deterministically, and no restore test is skipped there.
 

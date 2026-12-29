@@ -2,6 +2,21 @@
 
 These checks need your computers, your accounts, your decision or your money. **None of them has been done.** Automated tests use stand-ins and are not evidence for anything on this page.
 
+## Already checked automatically (you do not need to repeat these)
+
+CI does these on every push, with stand-ins for accounts and on GitHub's machines, not yours:
+
+| Checked | Where |
+|---|---|
+| Installers build; the packaged app starts, runs the sample list, backs up, restores and restarts | Windows, both Mac types, Linux |
+| Quitting with the Dohoro browser open leaves only encrypted sign-ins | Windows and Intel Mac (their runners have a key store). Elsewhere only that the browser closed properly |
+| Opening Dohoro again while it is still closing starts it | Mac and Linux |
+| Sample portal in real Chrome and Edge | See the `browsers` jobs |
+| MCP through the official MCP SDK client | Linux |
+| Draft-only release script | Linux, against a stand-in for GitHub |
+
+**Still yours:** anything with a real account, a real website, your own computer, warnings shown by the operating system, money or a legal decision. That is everything in the table below.
+
 ## Before you start
 - Never paste a password, app password, API key or certificate into a chat, an issue or a pull request. Type them only into Dohoro (or the client's own configuration) on your computer. Check screenshots for secrets before sharing them.
 - Use throwaway accounts. Send email only to addresses you own. Use made-up data.
@@ -23,6 +38,7 @@ These checks need your computers, your accounts, your decision or your money. **
 | MAC-X64 | Install on macOS, Intel | yes, if you ship it | not run | | | |
 | LINUX | Install on Linux | yes, if you ship it | not run | | | |
 | UPGRADE | Upgrade 0.8.6 to this build | yes | not run | | | |
+| SIGNIN | Sign-ins encrypted on your computer | yes | not run | | | |
 | GMAIL | Real Gmail | yes | not run | | | |
 | OUTLOOK | Outlook.com (expected not to work) | confirm the limit | not run | | | |
 | AI | Real AI service | optional feature | not run | | | |
@@ -99,8 +115,6 @@ The same steps apply to WIN, MAC-ARM, MAC-X64 and LINUX after the install instru
 7. Download a backup, then Settings, **Erase my data**, type `ERASE`. Quit and open again. List everything under the data folder.
 8. Damage test, **only now that the folder is empty of anything you need**: quit, replace the database file in `data` (the `.db` file) with a text file of the same name, open the app. Then follow what it tells you.
 
-Also, on Windows especially: open the Dohoro browser from Settings, sign in to any website, quit Dohoro with that browser still open, and check that `data` holds `browser-profile.enc` and no `browser-profile` folder.
-
 **Expected:** step 3 removes that run's downloaded files. Step 4 brings everything back, with drafts needing approval again and reviewed workflows needing review again. Step 5 ends with complete data, never half. Step 6 is refused and changes nothing. After step 7 no workflow, run, draft, attachment, backup copy or `before-restore-…` folder remains; the empty database and the sign-in key stay, as do `server.log`, `token.txt` and `vault.key` beside `data` (check `server.log` for personal data). Step 8 shows a message naming the database file, and the file is not changed.
 
 **Fail if** anything is lost or half restored, a draft is sendable without a new approval, a bad file replaces your data, erased data can still be found, or the damaged database is silently replaced.
@@ -108,6 +122,34 @@ Also, on Windows especially: open the Dohoro browser from Settings, sign in to a
 **Evidence to collect:** the counts before and after, a folder listing (names only) before step 7 and after it, screenshots of the messages in steps 6 and 8.
 
 **Platform differences:** on Windows a file that is still in use cannot be deleted; if Erase says so, quit, reopen and erase again, and record that it happened. On macOS and Linux this should not occur. The backup file is **not encrypted** on any system; delete your test copies afterwards.
+
+**Record:** result ______ system ______ steps failed ______
+
+## SIGNIN: sign-ins are encrypted on your computer
+
+**Prerequisites:** an installed build, a throwaway login on any website, Windows first.
+
+To list the sign-in files, run one of these (the folder is different if your computer once ran DoneOnce):
+
+```
+Windows (PowerShell):  Get-ChildItem "$env:APPDATA\Dohoro\data" -Filter "browser-profile*"
+macOS:                 ls -d ~/Library/Application\ Support/Dohoro/data/browser-profile*
+Linux:                 ls -d ~/.config/Dohoro/data/browser-profile*
+```
+
+**Steps**
+1. **Teach**, type the site's address, **Sign in first**, sign in, **Close browser**. Wait ten seconds and list the files.
+2. Open the Dohoro browser again the same way. You should still be signed in. **Leave it open** and quit Dohoro (close the Dohoro window; on macOS use Quit). Wait ten seconds and list the files.
+3. Open the Dohoro browser again, leave it open, and sign out of Windows (or shut down) without quitting Dohoro. Sign back in and list the files **before** opening Dohoro. Then open Dohoro, wait ten seconds and list them again.
+4. Open Dohoro twice quickly: quit, and click its icon again at once.
+
+**Expected:** after steps 1 and 2 there is `browser-profile.enc` and **no** `browser-profile` folder. In step 3 Windows may not give Dohoro time to finish, so a plain folder before opening is possible: record it; after opening Dohoro it must be encrypted again and you still signed in. Step 4 ends with Dohoro open.
+
+**Fail if** a `browser-profile` folder remains after step 1 or 2, or after Dohoro has started again in step 3, you are signed out unexpectedly, or step 4 ends with nothing open.
+
+**Evidence to collect:** the file listings (names only), `data/logs/app.log`.
+
+**Platform differences:** Linux without a keyring cannot encrypt; Settings must say so, and a plain folder is then expected.
 
 **Record:** result ______ system ______ steps failed ______
 
@@ -212,12 +254,13 @@ Also, on Windows especially: open the Dohoro browser from Settings, sign in to a
 
 ## MCP: a desktop MCP client
 
-The settings below come from each vendor's documentation and **have not been tried with Dohoro**. If a client rejects them, that is a finding.
+The official MCP SDK client and the `mcp-remote` bridge (0.20.0) have been tried against Dohoro: both connected, listed the six tools and prepared a run. **No end-user application has.** The settings below come from each vendor's documentation; if a client rejects them, that is a finding.
 
 **Prerequisites:** Dohoro open, one reviewed workflow, one client. Settings, Agents: **Create key** with "see" and "prepare". Use `http://127.0.0.1:47821/api/mcp`.
 
 - **Claude Code** ([docs](https://code.claude.com/docs/en/mcp)): `claude mcp add --transport http dohoro http://127.0.0.1:47821/api/mcp --header "Authorization: Bearer dhk_..."` (this stores the key in the client's configuration).
 - **VS Code** ([docs](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)), in `mcp.json`: `{"servers":{"dohoro":{"type":"http","url":"http://127.0.0.1:47821/api/mcp","headers":{"Authorization":"Bearer dhk_..."}}}}`
+- **Claude Desktop**, through the `mcp-remote` bridge (needs Node.js), in `claude_desktop_config.json`: `{"mcpServers":{"dohoro":{"command":"npx","args":["-y","mcp-remote@0.20.0","http://127.0.0.1:47821/api/mcp","--header","Authorization:${DOHORO_KEY}","--transport","http-only","--allow-http"],"env":{"DOHORO_KEY":"Bearer dhk_..."}}}}`. This downloads a third-party package that will see your agent key.
 - **Cursor**, in `~/.cursor/mcp.json`: `{"mcpServers":{"dohoro":{"url":"http://127.0.0.1:47821/api/mcp","headers":{"Authorization":"Bearer dhk_..."}}}}`
 
 **Steps**
