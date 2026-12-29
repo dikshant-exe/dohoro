@@ -11,6 +11,12 @@ const CHANNELS = process.env.DONEONCE_BROWSER ? [process.env.DONEONCE_BROWSER] :
 const headless = () => process.env.DONEONCE_HEADLESS === "1";
 const args = ["--disable-dev-shm-usage", ...(process.getuid?.() === 0 ? ["--no-sandbox"] : [])];
 
+/**
+ * The environment a browser is started with: everything except Dohoro's own settings. Those hold the
+ * key that unlocks saved passwords and the access token, and no web page's process needs either.
+ */
+const browserEnv = () => Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined && !/^DONEONCE_/i.test(e[0])));
+
 async function firstAvailable<T>(launch: (channel: LaunchOptions["channel"]) => Promise<T>): Promise<T> {
   let last: unknown;
   for (const channel of CHANNELS) {
@@ -78,7 +84,7 @@ export async function fence(context: BrowserContext, allowedOrigins: readonly st
 export async function launchClean(allowedOrigins: readonly string[] = []) {
   const guard = await startGuard(allowedOrigins);
   try {
-    const browser = await firstAvailable((channel) => chromium.launch({ channel, headless: true, args, proxy: guard.proxy }));
+    const browser = await firstAvailable((channel) => chromium.launch({ channel, headless: true, args, proxy: guard.proxy, env: browserEnv() }));
     browser.on("disconnected", () => void guard.close());
     return browser;
   } catch (err) {
@@ -114,6 +120,7 @@ export async function openProfile(owner: string, allowedOrigins: readonly string
       chromium.launchPersistentContext(dataDir("browser-profile"), {
         channel,
         headless: headless(),
+        env: browserEnv(),
         // DONEONCE_DEBUG_PORT lets the tests drive this window. Never set by the app.
         args: process.env.DONEONCE_DEBUG_PORT ? [...args, `--remote-debugging-port=${process.env.DONEONCE_DEBUG_PORT}`] : args,
         viewport: null,

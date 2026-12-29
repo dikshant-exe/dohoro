@@ -1,6 +1,6 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -91,6 +91,50 @@ describe("the automation browser cannot reach other things on this computer", ()
       assert.ok(hits.length > 0, "an unprotected browser reaches the other service");
     } finally {
       await browser.close();
+    }
+  });
+});
+
+describe("the automation browser is not handed Dohoro's secrets", () => {
+  // Reads each browser process's environment from /proc, which only Linux has.
+  it("starts both kinds of browser without the vault key or the access token", { skip: process.platform !== "linux" }, async () => {
+    const { launchClean, openProfile, closeProfileAndLock } = await import("../src/lib/browser");
+    const marker = `probe-${process.pid}-${Date.now()}`;
+    const before = { key: process.env.DONEONCE_KEY, token: process.env.DONEONCE_TOKEN };
+    process.env.DONEONCE_KEY = Buffer.alloc(32, 7).toString("base64");
+    process.env.DONEONCE_TOKEN = marker;
+    process.env.NETFENCE_KEPT = marker; // ordinary settings must still reach the browser
+    const look = () => {
+      let kept = 0, leaked = 0;
+      for (const pid of readdirSync("/proc").filter((p) => /^\d+$/.test(p))) {
+        try {
+          if (!/chrom/i.test(readFileSync(`/proc/${pid}/cmdline`, "utf8"))) continue;
+          const env = readFileSync(`/proc/${pid}/environ`, "utf8");
+          if (env.includes(`NETFENCE_KEPT=${marker}`)) kept++;
+          if (/DONEONCE_(KEY|TOKEN)=/.test(env)) leaked++;
+        } catch {
+          /* gone, or not ours to read */
+        }
+      }
+      return { kept, leaked };
+    };
+    try {
+      const clean = await launchClean();
+      const first = look();
+      await clean.close();
+      await openProfile("test");
+      const second = look();
+      await closeProfileAndLock();
+      for (const seen of [first, second]) {
+        assert.ok(seen.kept > 0, "found the browser's processes");
+        assert.equal(seen.leaked, 0);
+      }
+    } finally {
+      delete process.env.NETFENCE_KEPT;
+      for (const [name, value] of [["DONEONCE_KEY", before.key], ["DONEONCE_TOKEN", before.token]] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
     }
   });
 });
