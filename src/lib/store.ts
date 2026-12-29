@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
@@ -92,21 +92,20 @@ export async function removeEvent(id: string, seq: number) {
 /* -------------------------------------------------------------------- workflows */
 
 export async function createWorkflowFromSpec(spec: WorkflowSpec, opts: { recordingId?: string; note?: string } = {}) {
-  const [wf] = await db
-    .insert(workflows)
-    .values({
-      name: spec.name,
-      description: spec.description,
-      currentVersion: spec.version,
-      sourceRecordingId: opts.recordingId,
-    })
-    .returning();
-  await db.insert(workflowVersions).values({
-    workflowId: wf!.id,
-    version: spec.version,
-    spec: spec as unknown as Record<string, unknown>,
-    note: opts.note ?? "Compiled from demonstration",
-  });
+  // Written together: a crash between them would leave an entry that cannot be opened.
+  const id = randomUUID();
+  const [[wf]] = await db.batch([
+    db
+      .insert(workflows)
+      .values({ id, name: spec.name, description: spec.description, currentVersion: spec.version, sourceRecordingId: opts.recordingId })
+      .returning(),
+    db.insert(workflowVersions).values({
+      workflowId: id,
+      version: spec.version,
+      spec: spec as unknown as Record<string, unknown>,
+      note: opts.note ?? "Compiled from demonstration",
+    }),
+  ]);
   return wf!;
 }
 
@@ -142,16 +141,10 @@ export async function saveSpecVersion(workflowId: string, spec: WorkflowSpec, no
     // An edited workflow must be reviewed again before it runs.
     provenance: { ...spec.provenance, reviewedAt: opts.keepReview ? spec.provenance.reviewedAt : undefined },
   };
-  await db.insert(workflowVersions).values({
-    workflowId,
-    version: nextVersion,
-    spec: next as unknown as Record<string, unknown>,
-    note,
-  });
-  await db
-    .update(workflows)
-    .set({ currentVersion: nextVersion, name: next.name, description: next.description, updatedAt: new Date() })
-    .where(eq(workflows.id, workflowId));
+  await db.batch([
+    db.insert(workflowVersions).values({ workflowId, version: nextVersion, spec: next as unknown as Record<string, unknown>, note }),
+    db.update(workflows).set({ currentVersion: nextVersion, name: next.name, description: next.description, updatedAt: new Date() }).where(eq(workflows.id, workflowId)),
+  ]);
   return next;
 }
 
@@ -260,15 +253,16 @@ export async function createBatchItems(
   }[],
 ) {
   // SQLite allows only so many values in one statement, so a long file goes in as several,
-  // all or nothing, and the rows come back in the order they were given.
+  // all or nothing, and the rows come back in the order they were given. A batch, not an open
+  // transaction: that would make every other write fail as "locked" until it finished.
   const CHUNK = 250;
-  return db.transaction(async (tx) => {
-    const made: (typeof batchItems.$inferSelect)[] = [];
-    for (let at = 0; at < items.length; at += CHUNK) {
-      made.push(...(await tx.insert(batchItems).values(items.slice(at, at + CHUNK).map((i) => ({ runId, ...i }))).returning()));
-    }
-    return made;
-  });
+  if (!items.length) return [];
+  const inserts = [];
+  for (let at = 0; at < items.length; at += CHUNK) {
+    inserts.push(db.insert(batchItems).values(items.slice(at, at + CHUNK).map((i) => ({ runId, ...i }))).returning());
+  }
+  const made = await db.batch(inserts as [(typeof inserts)[number], ...typeof inserts]);
+  return made.flat();
 }
 
 export async function listBatchItems(runId: string) {

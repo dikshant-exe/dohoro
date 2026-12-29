@@ -178,4 +178,19 @@ describe("runs and what waits on them", () => {
     assert.equal(after.payload.body, "Hello", "the record shows the words that were sent");
     server.close();
   });
+
+  it("saves a long list without locking out other writes", async () => {
+    const { store } = await load();
+    const run = await store.createRun({ workflowId, workflowVersion: 1, mode: "batch", input: {} });
+    const other = await store.createRun({ workflowId, workflowVersion: 1, mode: "batch", input: {} });
+    const rows = (from: number) => Array.from({ length: 3000 }, (_, i) => ({ rowIndex: from + i, rowKey: "k", input: {}, status: "pending" }));
+    const results = await Promise.allSettled([store.createBatchItems(run.id, rows(0)), store.createBatchItems(other.id, rows(0)), store.patchRun(other.id, { status: "queued" })]);
+    assert.deepEqual(results.map((r) => r.status), ["fulfilled", "fulfilled", "fulfilled"]);
+    const made = (results[0] as PromiseFulfilledResult<{ rowIndex: number }[]>).value;
+    assert.ok(made.every((m, i) => m.rowIndex === i), "rows come back in the order given");
+    // All or nothing: one row that cannot be stored leaves none behind.
+    const before = (await store.listBatchItems(other.id)).length;
+    await assert.rejects(store.createBatchItems(other.id, [...rows(5000).slice(0, 600), { rowIndex: null as never, rowKey: "k", input: {}, status: "pending" }]));
+    assert.equal((await store.listBatchItems(other.id)).length, before);
+  });
 });
