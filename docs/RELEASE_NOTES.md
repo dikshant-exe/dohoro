@@ -1,5 +1,6 @@
 ## New in 0.9.0 (release candidate)
 
+- **The Dohoro browser is no longer handed** the key that unlocks saved passwords or the access token.
 - **Altered backups are checked harder:** the database is rebuilt from this version's own layout, and stored values that the app could not read are refused.
 - **Backups need less memory** to make and to check.
 - **Reopening while Dohoro is closing** now starts it again instead of doing nothing.

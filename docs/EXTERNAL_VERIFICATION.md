@@ -10,7 +10,8 @@ CI does these on every push, with stand-ins for accounts and on GitHub's machine
 |---|---|
 | Installers build; the packaged app starts, runs the sample list, backs up, restores and restarts | Windows, both Mac types, Linux |
 | Quitting with the Dohoro browser open leaves only encrypted sign-ins | Windows and Intel Mac (their runners have a key store). Elsewhere only that the browser closed properly |
-| Opening Dohoro again while it is still closing starts it | Mac and Linux |
+| Opening Dohoro again while it is still closing starts it | Windows, both Mac types, Linux |
+| The Dohoro browser is not given the key that unlocks passwords, or the access token | Linux |
 | Sample portal in real Chrome and Edge | See the `browsers` jobs |
 | MCP through the official MCP SDK client | Linux |
 | Draft-only release script | Linux, against a stand-in for GitHub |
@@ -21,7 +22,7 @@ CI does these on every push, with stand-ins for accounts and on GitHub's machine
 - Never paste a password, app password, API key or certificate into a chat, an issue or a pull request. Type them only into Dohoro (or the client's own configuration) on your computer. Check screenshots for secrets before sharing them.
 - Use throwaway accounts. Send email only to addresses you own. Use made-up data.
 - **Evidence for every test**, besides what each test lists: date, commit hash, operating system and version, processor type, the installer's file name and its SHA-256 (`Get-FileHash <file>` on Windows, `shasum -a 256 <file>` on macOS, `sha256sum <file>` on Linux), and a screenshot of each failure.
-- Where things are kept (**Help, Open data folder** opens it): Windows `%APPDATA%\Dohoro`, macOS `~/Library/Application Support/Dohoro`, Linux `~/.config/Dohoro`. A computer that once ran the app under its old name, DoneOnce, may keep using that folder. Your data is in the `data` folder inside it; `server.log` sits beside it and `app.log` in `data/logs`.
+- Where things are kept (**Help, Open data folder** opens it): Windows `%APPDATA%\dohoro`, macOS `~/Library/Application Support/dohoro`, Linux `~/.config/dohoro`. A computer that once ran the app under its old name, DoneOnce, may keep using that folder. Your data is in the `data` folder inside it; `server.log` sits beside it and `app.log` in `data/logs`.
 - Write results into the table below and the "Record" lines. A check you did not run stays **not run**. A check that half works is a **fail** with a note.
 - Get the build: on GitHub, open pull request 8, **Checks**, open the latest green **CI** run, scroll to **Artifacts** and download `installers-<system>`. Artifacts expire after 7 days; **Re-run all jobs** makes new ones. These builds are **unsigned**.
 - Note the commit hash of the run you downloaded from. Results apply to that build only.
@@ -48,6 +49,63 @@ CI does these on every push, with stand-ins for accounts and on GitHub's machine
 | PROXY | Company web proxy | only if you use one | not run | | | |
 | LEGAL | Lawyer review | your decision | not run | | | |
 | SIGN | Code signing | your decision | not run | | | |
+
+## Start here: the Windows run
+
+One sitting on one Windows 10 or 11 computer covers WIN, SIGNIN and UPGRADE. **It has not been done.** Use a new Windows user account (Settings, Accounts, Other users) so no real data is involved. Commands are for PowerShell, in that account. Stop at the first failure, note the step, and keep `app.log`.
+
+**Setup.** Install Chrome if it is missing (Edge is already there). Download `installers-windows-latest` (see "Get the build"), and from the [0.8.6 release](https://github.com/dikshant-exe/dohoro/releases/tag/v0.8.6) `Dohoro-Setup-0.8.6.exe`. Then:
+
+```
+$d = "$env:APPDATA\dohoro"
+Test-Path $d                        # must say False
+Get-FileHash .\Dohoro-Setup-*.exe   # keep the output; compare 0.8.6 with its SHA256SUMS.txt
+```
+
+**A. Upgrade from 0.8.6** (first, while the account is still empty)
+
+1. Run the 0.8.6 installer. It installs for this account only, without questions, and opens Dohoro. Record the sample list task (WIN step 2 below), run it, leave the drafts waiting.
+2. Note the number of workflows, runs and drafts. Close the window. `Get-Process Dohoro -ErrorAction SilentlyContinue` must print nothing within 30 seconds.
+3. `Copy-Item $d "$env:USERPROFILE\dohoro-086-copy" -Recurse`
+4. Run the new installer over it. **Pass:** the same three numbers, and one draft can be approved and delivered to the sample mailbox.
+
+**B. Fresh installation and first launch**
+
+5. Uninstall (Settings, Apps, Dohoro). Then `Remove-Item $d -Recurse -Force` (this account only).
+6. Run the new installer. Note what SmartScreen says. **Pass:** the first-run agreement appears, **Agree and continue** works, and the app never asks for an access key.
+7. `Get-Process Dohoro | Select-Object -First 1 -ExpandProperty Path` and write down the folder.
+8. Do WIN steps 2 to 4 and 9 below.
+
+**C. Saved passwords and sign-ins across a restart**
+
+9. Settings, **Gmail** button. Enter the made-up address `test@example.invalid` and the made-up password `not-a-real-password-123`. **Save email account** (do not test sign-in).
+10. `Select-String -Path "$d\data\settings.json" -Pattern "not-a-real-password"` must print nothing, and `Select-String -Path "$d\data\settings.json" -Pattern "enc:v1:" -Quiet` must say True.
+11. **Teach**, type the address of a site where you have a throwaway login, **Sign in first**, sign in, **Close browser**. Wait 10 seconds: `Get-ChildItem "$d\data" -Filter "browser-profile*"` shows `browser-profile.enc` and no `browser-profile` folder.
+12. Close Dohoro, check no process remains, open it. **Pass:** the email account still shows a saved password, and **Sign in first** on the same site shows you still signed in.
+
+**D. Quit, sign-out and shutdown**
+
+13. With the Dohoro browser still open, close the Dohoro window. Wait 30 seconds, then list processes and `browser-profile*` as above. **Pass:** no process, only the `.enc` file.
+14. Open Dohoro, open its browser again, leave both open, and sign out of Windows from the Start menu. Sign in again. **Before opening Dohoro**, list `browser-profile*` and save `Get-Content "$d\data\logs\app.log" -Tail 30`. Then open Dohoro, wait 10 seconds and list again.
+15. Repeat step 14 with **Shut down** instead of sign out.
+16. Close Dohoro and click its icon again immediately. **Pass:** it ends up open.
+
+A plain `browser-profile` folder *before* opening in steps 14 and 15 is possible, because Windows may end the app before it finishes. Record it either way. It is a **fail** if the folder is still plain 10 seconds after opening, or you are signed out.
+
+**E. Uninstall and what stays**
+
+17. Uninstall from Settings, Apps. Then:
+
+```
+Test-Path "<the folder from step 7>"               # expected False
+Test-Path $d                                       # expected True: your data is kept on purpose
+Get-ChildItem $d, "$d\data" | Select-Object Name   # names only; keep the list
+Get-Process Dohoro -ErrorAction SilentlyContinue   # expected nothing
+```
+
+18. Install again. **Pass:** the earlier workflows are there. Then uninstall and delete the Windows test account.
+
+**Send back:** for each letter A to E, pass or fail with the step number; `winver`; the two file hashes; the folder lists; the text of any warning. Never send `settings.json`, `token.txt` or `vault.key`.
 
 ## Installation
 
@@ -84,6 +142,32 @@ The same steps apply to WIN, MAC-ARM, MAC-X64 and LINUX after the install instru
 **Fail if** it does not start, asks for an access key in its own window, loses data, leaves a process running, shows a raw error or a file path, or sends anything.
 
 **Evidence to collect:** the generic list above; a screenshot of the unknown-publisher warning, of the run page after step 3 and of History after step 6; a screenshot of Task Manager or Activity Monitor after step 8; on Linux the output of the two commands.
+
+**macOS, Apple chip and Intel** (run once on each; do not let one stand for the other)
+
+```
+uname -m                                                        # arm64 or x86_64
+shasum -a 256 ~/Downloads/Dohoro-*.dmg
+xattr -p com.apple.quarantine ~/Downloads/Dohoro-*.dmg          # shows it counts as downloaded
+codesign --verify --deep --strict --verbose=2 /Applications/Dohoro.app
+spctl -a -vv /Applications/Dohoro.app                           # "rejected" is expected while unsigned
+pgrep -fl Dohoro                                                # after quitting: nothing
+ls ~/Library/Application\ Support/dohoro/data
+```
+
+The build is not signed, so macOS may say the app is **damaged** and offer no **Open Anyway** button. That is a **fail**: record the exact words and the output above, and do not work around it with `xattr -d` for this test. Then do WIN steps 9 to 14 and 16 of the Windows run (use `pgrep`, `ls` and `grep` in place of the PowerShell commands, and **Log Out** and **Shut Down** from the Apple menu).
+
+**Linux**
+
+```
+cat /etc/os-release | head -2; uname -m; echo $XDG_CURRENT_DESKTOP
+sha256sum Dohoro-*.AppImage && chmod +x Dohoro-*.AppImage && ./Dohoro-*.AppImage
+unshare -Ur true && echo "user namespaces allowed"              # in a second terminal
+ps -ef | grep -- --no-sandbox | grep -ci dohoro                 # above 0: running without the sandbox
+ls ~/.config/dohoro/data
+```
+
+Run it once on a desktop with a keyring (GNOME Keyring or KWallet) and, if you can, once without. With one, do steps 9 to 14 and 16 of the Windows run. Without one, Settings must say passwords are not encrypted.
 
 **Platform differences**
 
@@ -132,9 +216,9 @@ The same steps apply to WIN, MAC-ARM, MAC-X64 and LINUX after the install instru
 To list the sign-in files, run one of these (the folder is different if your computer once ran DoneOnce):
 
 ```
-Windows (PowerShell):  Get-ChildItem "$env:APPDATA\Dohoro\data" -Filter "browser-profile*"
-macOS:                 ls -d ~/Library/Application\ Support/Dohoro/data/browser-profile*
-Linux:                 ls -d ~/.config/Dohoro/data/browser-profile*
+Windows (PowerShell):  Get-ChildItem "$env:APPDATA\dohoro\data" -Filter "browser-profile*"
+macOS:                 ls -d ~/Library/Application\ Support/dohoro/data/browser-profile*
+Linux:                 ls -d ~/.config/dohoro/data/browser-profile*
 ```
 
 **Steps**
@@ -173,6 +257,8 @@ Linux:                 ls -d ~/.config/Dohoro/data/browser-profile*
 **Record:** result ______ system ______ before (workflows/runs/drafts) ______ after ______
 
 ## GMAIL: real Gmail
+
+**Keep secrets out of evidence:** use a throwaway account, crop account names from screenshots, never screenshot a password field, and search `app.log` and `server.log` before sharing them.
 
 **Prerequisites:** a throwaway Gmail account with 2-Step Verification on, and an [app password](https://support.google.com/accounts/answer/185833). Google does not offer app passwords to every account (for example work or school accounts, Advanced Protection, or security keys only).
 

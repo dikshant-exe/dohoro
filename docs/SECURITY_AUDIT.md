@@ -159,6 +159,25 @@ Also fixed: deleting a run left its downloaded files, and deleting a workflow le
 
 Kept until "Erase my data": recordings that were never compiled, and messages in the sample mailbox.
 
+## Review of the remaining limitations, 2026-12-29
+
+| Limitation | Actual risk | Possible fix, and why it was not made |
+|---|---|---|
+| Backups are not encrypted | Anyone who gets the file reads workflows, run rows, emails and uploaded files | An optional passphrase (scrypt and AES-256-GCM) would encrypt and also detect changes. It is a new feature with a new screen and a lost passphrase loses the backup: **your decision** |
+| Backups are not signed | A changed backup that passes the checks is restored: rows, recipients or text can differ. Nothing in it arrives approved, so each send needs a new approval, and you must read it | A key tied to this computer would stop restoring on a new one. The passphrase option above covers this |
+| Database not encrypted | Another person or program with access to your files reads it | libSQL can encrypt, but existing data must be converted, restore checks rewritten, and a lost key loses everything. Use BitLocker, FileVault or LUKS. **Your decision** |
+| Sign-ins while the browser is open, and on computers without a key store | The profile folder is on disk. On Linux the cookies are obfuscated with a fixed, public key (checked: a test cookie was decrypted with it), because Playwright starts browsers with `--password-store=basic`. It also passes `--use-mock-keychain` for macOS, so the same is expected there (not tested). Windows was not tested | Removing those options would make existing sign-ins unreadable and could raise keychain prompts. Not changed without real-machine tests |
+| Logs | Secrets are removed by pattern, which cannot catch every form. Agent keys have no pattern of their own; no code path that logs one was found | None made |
+
+Fixed in this review, each with a test that failed before the change:
+
+| Finding | Fix | Test |
+|---|---|---|
+| The automation browser's processes inherited the key that unlocks saved passwords, and the access token, in their environment. Reading it needs access to those processes, but no browser needs either | Dohoro's own settings are no longer passed to the browser | `netfence` (reads the processes' environment; Linux) |
+| `package.json` set `mac.identity` to null, so a Mac build could never be signed, whatever certificate was stored | The setting is applied only to unsigned builds | `robustness` (both workflows' build commands against a stand-in) |
+
+Request checks were read again (loopback Host, same-origin writes, token or session on every route except health, agent keys limited to `/api/mcp` and to their own runs). No new way past them was found. This was not a penetration test.
+
 ## Open items
 
 - **Linux desktop sandbox.** The AppImage launcher made by electron-builder starts Dohoro with `--no-sandbox` when the
