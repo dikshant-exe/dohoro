@@ -107,7 +107,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="v$(node -p "require('./package.json').version")"
-          draft=$(gh release view "$version" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          # "Not found" is the only failure that means there is no release yet. Any other stops the run.
+          if answer=$(gh release view "$version" --json isDraft --jq .isDraft 2>&1); then draft=$answer
+          elif [[ "$answer" == *"release not found"* ]]; then draft=none
+          else echo "$answer"; exit 1
+          fi
           case "$draft" in
             none) gh release create "$version" files/* --draft --target "$GITHUB_SHA" --title "Dohoro $version" --notes-file docs/RELEASE_NOTES.md ;;
             true)

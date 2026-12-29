@@ -119,3 +119,40 @@ describe("saved website sign-ins", () => {
     delete process.env.DONEONCE_KEY;
   });
 });
+
+describe("the release step", { skip: process.platform === "win32" && "runs on Linux in CI" }, () => {
+  // The workflow only runs on main, so its script is exercised here against a stand-in for `gh`.
+  const script = /name: |GH_TOKEN[^\n]*\n {8}run: \|\n((?: {10}.*\n)+)/g;
+  const body = [...readFileSync(".github/workflows/release.yml", "utf8").matchAll(script)].map((m) => m[1]).find(Boolean)!;
+  const publish = (view: string) => {
+    const home = temp();
+    writeFileSync(join(home, "gh"), `#!/bin/bash\necho "$@" >> calls\nif [ "$2" = view ]; then ${view}; fi\n`, { mode: 0o755 });
+    mkdirSync(join(home, "files"));
+    writeFileSync(join(home, "files", "Dohoro.exe"), "x");
+    writeFileSync(join(home, "package.json"), '{"version":"9.9.9"}');
+    const run = spawnSync("bash", ["-e", "-c", body], { cwd: home, env: { ...process.env, PATH: `${home}:${process.env.PATH}`, GITHUB_SHA: "abc" }, encoding: "utf8" });
+    return { code: run.status, calls: readFileSync(join(home, "calls"), "utf8"), out: run.stdout };
+  };
+
+  it("makes only a draft when there is no release", () => {
+    const made = publish('echo "release not found" >&2; exit 1');
+    assert.equal(made.code, 0);
+    assert.match(made.calls, /release create v9\.9\.9 files\/Dohoro\.exe --draft /);
+  });
+  it("refreshes its own draft", () => {
+    const made = publish("echo true");
+    assert.match(made.calls, /release upload v9\.9\.9 .*--clobber/);
+    assert.doesNotMatch(made.calls, /release create/);
+  });
+  it("never touches a published release", () => {
+    const made = publish("echo false");
+    assert.equal(made.code, 0);
+    assert.doesNotMatch(made.calls, /release (create|upload|edit)/);
+    assert.match(made.out, /already published/);
+  });
+  it("stops when GitHub cannot say whether a release exists", () => {
+    const made = publish('echo "HTTP 502" >&2; exit 1');
+    assert.notEqual(made.code, 0);
+    assert.doesNotMatch(made.calls, /release (create|upload|edit)/);
+  });
+});
