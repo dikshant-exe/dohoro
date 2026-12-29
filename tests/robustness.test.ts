@@ -156,3 +156,36 @@ describe("the release step", { skip: process.platform === "win32" && "runs on Li
     assert.doesNotMatch(made.calls, /release (create|upload|edit)/);
   });
 });
+
+describe("the installer build steps", { skip: process.platform === "win32" && "runs on Linux in CI" }, () => {
+  // Signing needs certificates nobody has yet, so the commands are checked against a stand-in for npm.
+  const mac = JSON.parse(readFileSync("package.json", "utf8")).build.mac;
+  const step = (file: string, name: string) => {
+    const block = readFileSync(file, "utf8").split(`- name: ${name}\n`)[1]!.split(/\n {6}(?:- |# )/)[0]!;
+    const run = /\n {8}run: (\|\n(?:(?: {10}.*)?\n?)+|.*)/.exec(block)![1]!;
+    return run.startsWith("|") ? run.slice(1) : run;
+  };
+  const build = (script: string, env: Record<string, string>) => {
+    const home = temp();
+    writeFileSync(join(home, "npm"), `#!/bin/bash\necho "$@" > calls\n`, { mode: 0o755 });
+    const run = spawnSync("bash", ["-e", "-c", script], { cwd: home, env: { ...process.env, PATH: `${home}:${process.env.PATH}`, APPLE_TEAM_ID: "", CSC_LINK: "", ...env }, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    return readFileSync(join(home, "calls"), "utf8").trim();
+  };
+
+  for (const file of [".github/workflows/ci.yml", ".github/workflows/release.yml"]) {
+    it(`${file.split("/").pop()}: signs on a Mac only when there is a certificate, and only then`, () => {
+      // electron-builder never signs while the setting is null, whatever certificate it is given.
+      assert.notEqual(mac.identity, null, "package.json would stop every Mac build from being signed");
+      const unsigned = step(file, "Build installers (unsigned)");
+      assert.match(build(unsigned, { RUNNER_OS: "macOS" }), /-c\.mac\.identity=null/);
+      const signed = step(file, "Build installers (signed)");
+      const withCertificate = build(signed, { RUNNER_OS: "macOS", CSC_LINK: "certificate", APPLE_TEAM_ID: "TEAM" });
+      assert.doesNotMatch(withCertificate, /identity=null/);
+      assert.match(withCertificate, /-c\.mac\.notarize=true/);
+      // Only a Windows certificate is stored: the Mac build stays unsigned, as before.
+      assert.match(build(signed, { RUNNER_OS: "macOS" }), /-c\.mac\.identity=null/);
+      assert.equal(build(signed, { RUNNER_OS: "Windows" }), "run desktop:dist");
+    });
+  }
+});

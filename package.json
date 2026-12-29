@@ -115,7 +115,6 @@
       "target": [
         "dmg"
       ],
-      "identity": null,
       "category": "public.app-category.productivity",
       "artifactName": "Dohoro-${version}-mac-${arch}.${ext}"
     },
