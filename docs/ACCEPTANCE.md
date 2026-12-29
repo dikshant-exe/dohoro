@@ -10,7 +10,7 @@
 | Page-change repair | Verified | Screen test picks a replacement and the run finishes |
 | Email | Partly | Local test server only. No real provider. Outlook.com, Hotmail and Live cannot work (Microsoft requires OAuth) |
 | AI help | Partly | Stand-in service only. No real provider |
-| MCP | Partly | Tests use the official MCP SDK client and scripted requests. Not tried with a desktop assistant or other end-user client |
+| MCP | Partly | Tests use the official MCP SDK client and scripted requests; `mcp-remote` 0.20.0 also connected and prepared a run. Not tried with a desktop assistant or other end-user app |
 | Backup and restore | Partly | Automated tests, including refusal of unusable databases, an interrupted restore and restore across a real restart; packaged app restores in CI. Not done by a person on an installed app |
 | Interrupted runs and sessions | Verified | Server killed mid-run, resumed, one draft per row; session survives restart; replacing the key signs everyone out |
 | Desktop packages | Partly | CI builds them, starts them, and on each system runs a first-use journey (two-row run, backup, restore, close while starting). Installers themselves are never run; unsigned. On some Linux systems the AppImage runs without Electron's sandbox |
@@ -39,37 +39,45 @@ Linux sandbox, production build, not a user's computer.
   and not on Windows or macOS.
 - Very long runs are still slow by nature: rows run one at a time in one browser.
 
-- 2026-12-28, backup and check of the backup, incompressible attachments: 1 MB of backup took 62 ms (server
-  127 MB); 31 MB took 0.8 s (370 MB); 141 MB took 3.6 s to make and 1.3 s to check (791 MB). About 400 MB of
-  attachments was refused with "too large to back up", and nothing was changed.
-- 2026-12-28, 25 backup, restore and restart cycles with 3,000 workflows: same counts, database check "ok".
-  Each restore keeps a full copy of the earlier data, so disk use grows until those are deleted.
-- 2026-12-28, 400 deliberately altered databases inside well-formed backups: 93 refused, 307 accepted because
-  SQLite still judged them sound. Accidental damage to a backup file is caught by its compression checksum;
-  a deliberately altered one may be accepted.
+- 2026-12-29, backup and check of the backup, incompressible attachments, one fresh process per step. Figures are
+  peak memory of the test process, not of the whole server:
+
+  | Backup | Make | Check |
+  | --- | --- | --- |
+  | 1 MB | 42 ms, 118 MB | 54 ms, 121 MB |
+  | 40 MB | 0.9 s, 221 MB | 0.3 s, 193 MB |
+  | 140 MB | 3.3 s, 421 MB | 1.0 s, 302 MB |
+
+  About 400 MB of attachments was refused as too large (peak 339 MB).
+- 2026-12-29, 25 backup, restore and restart cycles with 3,000 workflows: same counts, database check "ok",
+  test file intact. Each restore keeps a full copy of the earlier data, so disk use grows until those are deleted.
+- 2026-12-29, 400 randomly damaged databases inside well-formed backups: 99 refused, 301 accepted, no staging
+  folders left behind. An accepted one passed SQLite's checks and the app's value checks; this does not show that
+  its contents are unchanged. Accidental damage to a backup file is caught by its compression checksum.
 - 2026-12-28, two 200-row runs: server 216 MB at start, then 463 and 537 MB. No worse than the figures above.
 
 ## Test results
 
-Code at commit `6ffc50c`; later commits change documentation only.
+Code at commit `b3bd060`; later commits change documentation only.
 
-- Local Linux, 2026-12-28: `npm run test:all` 339 of 339 passed, 0 failed, 0 skipped, 0 cancelled. Type check clean.
+- Local Linux, 2026-12-29: `npm run test:all` 349 of 349 passed, 0 failed, 0 skipped, 0 cancelled. Type check clean.
   Lint: 0 errors, 1 older warning (`settings/page.tsx`, hook dependency). `npm audit` and `npm audit --omit=dev`:
-  0 vulnerabilities. A pattern search of the Git history for keys and tokens found none.
-- CI: Linux 339 of 339; Windows platform job 218 of 218; installers built on Windows, both Mac types and Linux,
-  and each packaged app ran the first-use journey. Every job passed in at least one of the two runs for the
-  commit; in each run one Apple Silicon job was cancelled because GitHub had no machine for it.
-- Quitting with the Dohoro browser open left only encrypted sign-ins on the Intel Mac runner and on Linux with a
-  real keyring. The other Linux and Apple Silicon runners had no keychain: the browser closed properly. Not
-  checked automatically on Windows.
+  0 vulnerabilities.
+- CI, pull request run: all 11 jobs passed. Linux 349 of 349; Windows platform job 226 of 226; macOS platform job
+  230 of 230; browser jobs 26 of 26 each; installers built on Windows, both Mac types and Linux, and each packaged
+  app ran the first-use journey. In the push run for the same commit, the Apple Silicon platform job was cancelled
+  and the other jobs passed.
+- Quitting with the Dohoro browser open left only encrypted sign-ins on the Windows and Intel Mac runners. The
+  Apple Silicon and Linux runners had no usable keychain: the browser closed properly, but sign-ins were not
+  encrypted there. The runners are not a person's computer; see `EXTERNAL_VERIFICATION.md`.
 - Upgrade check, 2026-12-28, from source: data made by 0.8.6 (`main`) opened unchanged in 0.9.0, and a 0.8.6
-  backup restored. 0.8.6 could also still open the data afterwards.
+  backup restored. 0.8.6 could also still open the data afterwards. Not repeated after the later restore changes.
 
 For later CI results, see the checks on pull request #8.
 
 ## Readiness estimate
 
-**71%, unchanged.** This is a judgement, not a measurement or a formula. The 2026-12-28 pass fixed 22 more defects, several of which could lose data or send an email that should not have gone. That makes the app better, and also shows that earlier passes missed serious problems, so more may exist. The areas above marked "Partly" for
+**71%, unchanged.** This is a judgement, not a measurement or a formula. An earlier 2026-12-28 pass fixed 22 more defects, several of which could lose data or send an email that should not have gone. That makes the app better, and also shows that earlier passes missed serious problems, so more may exist. The areas above marked "Partly" for
 real providers, real clients, installed apps, signing and review have not moved, because none of the external
 checks has been run. Engineering fixes in this pass do not replace them. Read the table rather than the number.
 

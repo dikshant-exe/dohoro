@@ -175,7 +175,8 @@ Kept until "Erase my data": recordings that were never compiled, and messages in
 - Sign-in data is plain on disk while the browser is open.
 - Request bodies up to 201 MB are accepted (so that large backups can be restored), and a large backup needs
   several times its size in memory.
-- A deliberately altered backup that SQLite still judges sound can be restored.
+- A deliberately altered backup can still be restored if its database passes SQLite's checks and its values are
+  readable. Backups are not signed, so restore only files you made yourself.
 
 ## Reporting a problem
 

@@ -10,6 +10,8 @@ The full list for every version is in [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES
 - A push to `main` now makes a draft release; nothing is public until you publish it.
 - Security fixes: forged approvals in backups, partial sign-in folders, address data in exports, masking of card and one-time codes, deleted text left in the database.
 - A damaged database is named and left untouched.
+- Altered backups: database rebuilt from the app's own layout, unreadable values refused; lower backup memory use.
+- Fixes for reopening during shutdown, approvals changed mid-send, parallel imports and MCP run preparation.
 - Accessibility fixes, including the first-run agreement.
 - Redesigned screens; lower memory use on long lists; Node.js 22.13 or newer from source.
 - Not yet checked with real email or AI providers, real websites, desktop MCP clients or installed apps by a person. Installers are unsigned.

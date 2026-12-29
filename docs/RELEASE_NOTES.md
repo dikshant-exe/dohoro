@@ -1,5 +1,12 @@
 ## New in 0.9.0 (release candidate)
 
+- **Altered backups are checked harder:** the database is rebuilt from this version's own layout, and stored values that the app could not read are refused.
+- **Backups need less memory** to make and to check.
+- **Reopening while Dohoro is closing** now starts it again instead of doing nothing.
+- **Shutting down or signing out of Windows** now asks Dohoro to close properly. Not yet checked on a real computer.
+- **An email that is being sent** can no longer be changed or rejected part-way, and a change that already ran can no longer be rejected afterwards.
+- **Assistants connected over MCP** can prepare a run without describing how columns match, and get a readable error if they describe it wrongly.
+- **Importing several workflows at once** no longer fails because the database is busy.
 - **Backups you can rely on:** a restore after a crash no longer risks a damaged database, and large or unfinished data no longer makes a backup that cannot be restored.
 - **Email is safer after problems:** an approval left over from a crash, cancel or delete can no longer be sent later, and if the mail server cannot be reached the unsent emails stay approved for you to try again.
 - **Runs behave as told:** approving a draft no longer undoes Pause, a cancelled run stays cancelled, and one page that hangs no longer fails every row after it.
