@@ -64,6 +64,14 @@ async function stop({ properly = false } = {}) {
   assert.equal(await up(), false, "the server kept running after the app was closed");
 }
 
+/** Every process of this test's app (not Windows). */
+function running() {
+  return execFileSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" })
+    .split("\n")
+    .filter((line) => line.includes(`--user-data-dir=${profile}`))
+    .map((line) => ({ pid: Number.parseInt(line, 10), command: line.trim().slice(0, 200) }));
+}
+
 let token = "";
 const api = async (path, body) => {
   const res = await fetch(BASE + path, {
@@ -147,13 +155,13 @@ try {
       assert.equal(await up(), true, "Dohoro opened while closing did not start");
       done("opened again while closing: it started afresh");
     } finally {
-      second.kill();
-      try {
-        execFileSync("pkill", ["-f", "--", `--user-data-dir=${profile}`]);
-      } catch {
-        // nothing left to end
-      }
-      for (let i = 0; i < 100 && (await up()); i++) await wait(200);
+      // The relaunched copy is not our child. Only its main process is asked to quit: signalling the
+      // server too would look like a crash, and leave an error box open holding the single-instance lock.
+      for (const p of running()) if (!p.command.includes("--type=")) process.kill(p.pid, "SIGTERM");
+      for (let i = 0; i < 150 && running().length; i++) await wait(200);
+      const left = running();
+      for (const p of left) process.kill(p.pid, "SIGKILL");
+      assert.deepEqual(left.map((p) => p.command), [], "processes were left after quitting the relaunched app");
     }
     first.stdout.destroy();
     first.stderr.destroy();
