@@ -176,6 +176,15 @@ Fixed in this review, each with a test that failed before the change:
 | The automation browser's processes inherited the key that unlocks saved passwords, and the access token, in their environment. Reading it needs access to those processes, but no browser needs either | Dohoro's own settings are no longer passed to the browser | `netfence` (reads the processes' environment; Linux) |
 | `package.json` set `mac.identity` to null, so a Mac build could never be signed, whatever certificate was stored | The setting is applied only to unsigned builds | `robustness` (both workflows' build commands against a stand-in) |
 
+| `mac.identity: null` also left Apple chip builds with a broken signature (`codesign`: "code has no resources but signature indicates they must be present"). macOS is expected to call such a download damaged (not tried on a real Mac) | Unsigned builds are signed ad hoc | CI `codesign --verify --deep --strict` |
+
+Open, cause unknown: in one Windows CI run (commit `97084e1`, pull request build) quitting with the Dohoro browser open
+left no encrypted sign-in file. The other seven Windows builds that day and the day before passed. The check now prints
+the app log when this happens.
+
+The public 0.8.6 Apple chip download was inspected too: its app has no sealed signature (`Contents/_CodeSignature` is
+missing), as the failing build did.
+
 Request checks were read again (loopback Host, same-origin writes, token or session on every route except health, agent keys limited to `/api/mcp` and to their own runs). No new way past them was found. This was not a penetration test.
 
 ## Open items

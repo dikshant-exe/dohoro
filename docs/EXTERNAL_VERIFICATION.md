@@ -9,7 +9,8 @@ CI does these on every push, with stand-ins for accounts and on GitHub's machine
 | Checked | Where |
 |---|---|
 | Installers build; the packaged app starts, runs the sample list, backs up, restores and restarts | Windows, both Mac types, Linux |
-| Quitting with the Dohoro browser open leaves only encrypted sign-ins | Windows and Intel Mac (their runners have a key store). Elsewhere only that the browser closed properly |
+| Quitting with the Dohoro browser open leaves only encrypted sign-ins | Windows and both Mac types. On Linux only that the browser closed properly (no key store). **One Windows run of eight on 2026-12-30 left no encrypted copy; the cause is not known** |
+| The Mac app's signature is complete (ad hoc, not Apple-issued) | Both Mac types |
 | Opening Dohoro again while it is still closing starts it | Windows, both Mac types, Linux |
 | The Dohoro browser is not given the key that unlocks passwords, or the access token | Linux |
 | Sample portal in real Chrome and Edge | See the `browsers` jobs |
@@ -85,7 +86,7 @@ Get-FileHash .\Dohoro-Setup-*.exe   # keep the output; compare 0.8.6 with its SH
 
 **D. Quit, sign-out and shutdown**
 
-13. With the Dohoro browser still open, close the Dohoro window. Wait 30 seconds, then list processes and `browser-profile*` as above. **Pass:** no process, only the `.enc` file.
+13. With the Dohoro browser still open, close the Dohoro window. Wait 30 seconds, then list processes and `browser-profile*` as above. **Pass:** no process, only the `.enc` file. An automated run has failed this once, so **repeat steps 12 and 13 five times** and keep `app.log` and `server.log` from any failure.
 14. Open Dohoro, open its browser again, leave both open, and sign out of Windows from the Start menu. Sign in again. **Before opening Dohoro**, list `browser-profile*` and save `Get-Content "$d\data\logs\app.log" -Tail 30`. Then open Dohoro, wait 10 seconds and list again.
 15. Repeat step 14 with **Shut down** instead of sign out.
 16. Close Dohoro and click its icon again immediately. **Pass:** it ends up open.
@@ -150,12 +151,12 @@ uname -m                                                        # arm64 or x86_6
 shasum -a 256 ~/Downloads/Dohoro-*.dmg
 xattr -p com.apple.quarantine ~/Downloads/Dohoro-*.dmg          # shows it counts as downloaded
 codesign --verify --deep --strict --verbose=2 /Applications/Dohoro.app
-spctl -a -vv /Applications/Dohoro.app                           # "rejected" is expected while unsigned
+spctl -a -vv /Applications/Dohoro.app                           # "rejected" is expected without an Apple certificate
 pgrep -fl Dohoro                                                # after quitting: nothing
 ls ~/Library/Application\ Support/dohoro/data
 ```
 
-The build is not signed, so macOS may say the app is **damaged** and offer no **Open Anyway** button. That is a **fail**: record the exact words and the output above, and do not work around it with `xattr -d` for this test. Then do WIN steps 9 to 14 and 16 of the Windows run (use `pgrep`, `ls` and `grep` in place of the PowerShell commands, and **Log Out** and **Shut Down** from the Apple menu).
+This build is signed ad hoc, not by Apple, so macOS should refuse it at first and then offer **Open Anyway**, and `codesign` should report it valid. If macOS says the app is **damaged** instead, that is a **fail**: record the exact words and the output above, and do not work around it with `xattr -d` for this test. Then do WIN steps 9 to 14 and 16 of the Windows run (use `pgrep`, `ls` and `grep` in place of the PowerShell commands, and **Log Out** and **Shut Down** from the Apple menu).
 
 **Linux**
 

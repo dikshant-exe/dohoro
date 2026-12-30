@@ -58,18 +58,16 @@ Linux sandbox, production build, not a user's computer.
 
 ## Test results
 
-Code at commit `b3bd060`; later commits change documentation only.
+Code at commit `4e587b5`; later commits change documentation only.
 
-- Local Linux, 2026-12-29: `npm run test:all` 349 of 349 passed, 0 failed, 0 skipped, 0 cancelled. Type check clean.
-  Lint: 0 errors, 1 older warning (`settings/page.tsx`, hook dependency). `npm audit` and `npm audit --omit=dev`:
-  0 vulnerabilities.
-- CI, pull request run: all 11 jobs passed. Linux 349 of 349; Windows platform job 226 of 226; macOS platform job
-  230 of 230; browser jobs 26 of 26 each; installers built on Windows, both Mac types and Linux, and each packaged
-  app ran the first-use journey. In the push run for the same commit, the Apple Silicon platform job was cancelled
-  and the other jobs passed.
-- Quitting with the Dohoro browser open left only encrypted sign-ins on the Windows and Intel Mac runners. The
-  Apple Silicon and Linux runners had no usable keychain: the browser closed properly, but sign-ins were not
-  encrypted there. The runners are not a person's computer; see `EXTERNAL_VERIFICATION.md`.
+- Local Linux, 2026-12-30: `npm run test:all` 352 of 352 passed, 0 failed, 0 skipped, 0 cancelled.
+- CI, pull request run: every job passed. Linux 352 of 352; Windows platform job 226 of 226; macOS platform job
+  232 of 232; browser jobs 26 of 26 each; installers built on Windows, both Mac types and Linux, each packaged app
+  ran the first-use journey, and both Mac apps passed `codesign --verify`. In the push run for the same commit the
+  macOS platform job was cancelled and every other job passed.
+- Quitting with the Dohoro browser open left only encrypted sign-ins on the Windows, Apple chip and Intel runners.
+  The Linux runner has no key store. **On the previous commit one Windows build failed this check** (see
+  `SECURITY_AUDIT.md`); the cause is not known.
 - Upgrade check, 2026-12-28, from source: data made by 0.8.6 (`main`) opened unchanged in 0.9.0, and a 0.8.6
   backup restored. 0.8.6 could also still open the data afterwards. Not repeated after the later restore changes.
 

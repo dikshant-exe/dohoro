@@ -3,7 +3,9 @@
 This lists everything that stops Dohoro from being called 1.0.0, why, and the exact action that clears it. Nothing here is hidden or downgraded. "Engineering" means code I can change; "External" means it needs your account, hardware, money or decision.
 
 ## Engineering blockers
-None known that are critical or high. Open lower-severity items are listed in `SECURITY_AUDIT.md` ("Still open, with reasons" and "Open items") and `ULTIMATE_PRODUCT_AUDIT.md`.
+**Sign-ins on Windows (cause unknown).** One Windows CI run in eight left no encrypted copy of website sign-ins after quitting with the Dohoro browser open. Until it is explained or shown not to recur, do not promise that sign-ins are always encrypted after quitting. The packaged check now prints the logs when it fails.
+
+No other critical or high ones are known. Open lower-severity items are listed in `SECURITY_AUDIT.md` ("Still open, with reasons" and "Open items") and `ULTIMATE_PRODUCT_AUDIT.md`.
 
 ## External dependencies
 
