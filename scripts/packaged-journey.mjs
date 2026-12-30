@@ -127,9 +127,18 @@ try {
   // Quitting with the Dohoro browser open has to close it properly and encrypt the sign-ins.
   await start();
   await api("/api/browser", { url: BASE });
+  console.log(`    saved-password storage: ${JSON.stringify((await api("/api/settings")).storage)}`);
   await wait(2000);
+  const asked = Date.now();
   await stop({ properly: true });
   const plain = join(data, "browser-profile");
+  // If the check below fails, this says why. It is a throwaway profile, and the log hides secrets.
+  if (!existsSync(`${plain}.enc`)) {
+    console.log(`    quitting took ${Date.now() - asked} ms; data folder: ${readdirSync(data).join(", ")}`);
+    for (const log of [join(data, "logs", "app.log"), join(profile, "server.log")]) {
+      console.log(`    --- ${log}\n${existsSync(log) ? readFileSync(log, "utf8").slice(-3000) : "(no such file)"}`);
+    }
+  }
   if (existsSync(`${plain}.enc`)) {
     assert.equal(existsSync(plain), false, "sign-ins were left unencrypted after quitting");
     done("quit with the browser open: sign-ins encrypted, no plain copy left");
