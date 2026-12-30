@@ -127,6 +127,10 @@ else {
   app.on("window-all-closed", () => app.quit());
   let stopped = false;
   let asked = false;
+  // Long enough for the server to wait twice (15 s each) for a slow browser to let go of its files and
+  // then encrypt them. At 20 s a Windows test run cut the second attempt off.
+  const SHUTDOWN_LIMIT_MS = 45_000;
+
   app.on("before-quit", (event) => {
     app.isQuitting = true;
     // Still starting, or already gone: nothing is open that needs closing properly.
@@ -143,7 +147,7 @@ else {
     };
     server.once("exit", done);
     server.postMessage("shutdown");
-    setTimeout(() => (server.kill(), done()), 20_000);
+    setTimeout(() => (server.kill(), done()), SHUTDOWN_LIMIT_MS);
   });
 
   app.whenReady().then(async () => {

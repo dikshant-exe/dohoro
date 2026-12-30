@@ -49,7 +49,7 @@ async function stop({ properly = false } = {}) {
       askToQuit();
       if (process.platform === "win32") asking = setInterval(askToQuit, 1000);
     } else app.kill();
-    const closed = await Promise.race([gone.then(() => true), wait(30_000).then(() => false)]);
+    const closed = await Promise.race([gone.then(() => true), wait(60_000).then(() => false)]);
     clearInterval(asking);
     if (!closed) {
       app.kill("SIGKILL");

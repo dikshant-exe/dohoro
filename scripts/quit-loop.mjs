@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -20,6 +20,7 @@ const BASE = "http://127.0.0.1:47821";
 const DEBUG = "9333";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const up = () => fetch(`${BASE}/api/health`).then((r) => r.ok, () => false);
+const sealedAt = (file) => (existsSync(file) ? statSync(file).mtimeMs : 0);
 const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 
 let app;
@@ -66,20 +67,25 @@ async function quit() {
   const asked = Date.now();
   askToQuit();
   const again = process.platform === "win32" ? setInterval(askToQuit, 1000) : undefined;
-  const closed = await Promise.race([gone.then(() => true), wait(45_000).then(() => false)]);
+  const closed = await Promise.race([gone.then(() => true), wait(60_000).then(() => false)]);
   clearInterval(again);
   if (!closed) app.kill("SIGKILL");
   app.stdout.destroy();
   app.stderr.destroy();
-  assert.ok(closed, "the app did not close within 45 seconds");
+  assert.ok(closed, "the app did not close within 60 seconds");
   return Date.now() - asked;
 }
 
 /** Ends the app and everything it started at once, as a crash or Task Manager would. */
 async function forceQuit() {
   const gone = new Promise((r) => (app.exitCode === null && !app.signalCode ? app.once("exit", r) : r()));
-  if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(app.pid), "/T", "/F"], { stdio: "ignore" });
-  else {
+  if (process.platform === "win32") {
+    try {
+      execFileSync("taskkill", ["/pid", String(app.pid), "/T", "/F"], { stdio: "ignore" });
+    } catch {
+      /* it reports failure when a child ends before it gets there; "gone" below is what matters */
+    }
+  } else {
     const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }).trim().split("\n").map((l) => l.trim().split(/\s+/).map(Number));
     const tree = [app.pid];
     for (const pid of tree) tree.push(...rows.filter(([, parent]) => parent === pid).map(([child]) => child));
@@ -91,7 +97,7 @@ async function forceQuit() {
       }
     }
   }
-  await gone;
+  assert.ok(await Promise.race([gone.then(() => true), wait(45_000).then(() => false)]), "the app survived being killed");
   app.stdout.destroy();
   app.stderr.destroy();
   await wait(1000);
@@ -147,10 +153,12 @@ for (let round = 0; round < rounds; round++) {
       killed = true;
       forced++;
     } else {
+      // An encrypted copy is left from the round before, so look for a newer one.
+      const before = sealedAt(`${plain}.enc`);
       times.push(await quit());
       expected = value;
       alsoFine = undefined;
-      assert.ok(existsSync(`${plain}.enc`), "no encrypted copy after quitting");
+      assert.ok(sealedAt(`${plain}.enc`) > before, "no encrypted copy was written on quitting");
       assert.equal(existsSync(plain), false, "a plain copy was left after quitting");
     }
     for (const file of [join(data, "logs", "app.log"), join(profile, "server.log")]) {

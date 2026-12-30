@@ -175,3 +175,27 @@ describe("quitting when all goes well", () => {
     assert.equal(existsSync(dir), false);
   });
 });
+
+describe("quitting when the browser is slow to let go", () => {
+  it("is given long enough by the desktop app to try twice", async () => {
+    const { RELEASE_WAIT_MS } = await import("../src/lib/profile-vault");
+    const limit = /SHUTDOWN_LIMIT_MS = ([\d_]+);/.exec(readFileSync("electron/main.cjs", "utf8"))?.[1];
+    assert.ok(Number(limit?.replaceAll("_", "")) >= 2 * RELEASE_WAIT_MS + 10_000, `limit ${limit}`);
+  });
+
+  it("encrypts on the second attempt once the browser does", async () => {
+    const { closeProfileAndLock } = await import("../src/lib/browser");
+    const { lockProfileWhenClosed, RELEASE_WAIT_MS } = await import("../src/lib/profile-vault");
+    const { dataDir } = await import("../src/lib/paths");
+    const dir = dataDir("browser-profile");
+    mkdirSync(join(dir, "Default"), { recursive: true });
+    writeFileSync(join(dir, "Default/Preferences"), "preferences");
+    writeFileSync(join(dir, "lockfile"), "");
+    rmSync(`${dir}.enc`, { force: true });
+    (globalThis as { __donceLocking?: unknown }).__donceLocking = lockProfileWhenClosed(dir);
+    setTimeout(() => rmSync(join(dir, "lockfile")), RELEASE_WAIT_MS + 2000);
+    await closeProfileAndLock();
+    assert.equal(existsSync(`${dir}.enc`), true);
+    assert.equal(existsSync(dir), false);
+  });
+});

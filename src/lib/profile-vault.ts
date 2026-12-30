@@ -209,9 +209,14 @@ const held = (profile: string) =>
  * let go of the profile (up to 15 seconds) before encrypting, or the folder would be
  * recreated half-empty. If it never lets go, leave the files alone; the next start locks them.
  */
+export const RELEASE_WAIT_MS = 15_000;
+
 export async function lockProfileWhenClosed(profile: string): Promise<ReturnType<typeof lockProfile> | "busy"> {
-  for (let i = 0; i < 60; i++) {
+  const started = Date.now();
+  for (let i = 0; i < RELEASE_WAIT_MS / 250; i++) {
     if (!held(profile)) {
+      // Said in the log so that a slow shutdown can be recognised later.
+      if (i > 20) logError("profile", `The browser took ${Math.round((Date.now() - started) / 1000)} s to release its files.`);
       await new Promise((r) => setTimeout(r, 300));
       return lockProfile(profile);
     }
