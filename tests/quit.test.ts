@@ -199,3 +199,14 @@ describe("quitting when the browser is slow to let go", () => {
     assert.equal(existsSync(dir), false);
   });
 });
+
+// Last on purpose: every failure above has written to the log by now.
+describe("what the sign-in messages say", () => {
+  it("never include the key or what is in the files", () => {
+    const log = join(root, "data", "logs", "app.log");
+    const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+    assert.equal(text.includes(process.env.DONEONCE_KEY!), false, "the encryption key is in the log");
+    assert.equal(text.includes("session cookie"), false, "a cookie file's contents are in the log");
+    if (process.platform === "win32" || process.getuid?.() !== 0) assert.match(text, /profile /, "nothing was logged, so this checked nothing");
+  });
+});
