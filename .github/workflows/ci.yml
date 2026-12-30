@@ -89,18 +89,21 @@ jobs:
       - name: Build installers (unsigned)
         if: env.HAS_CERT != 'true'
         shell: bash
-        # identity=null tells electron-builder not to sign a Mac app. It is given here, not in
-        # package.json, where it would also stop the signed build below from signing.
-        run: npm run desktop:dist -- -c.mac.identity=null
+        # "-" signs a Mac app ad hoc: no certificate, but a complete signature. Without one, Apple chip Macs
+        # get a broken signature. Given here, not in package.json, so the signed build below is unaffected.
+        # Hardened runtime stays off, or an ad hoc app could not load its own libraries.
+        run: npm run desktop:dist -- -c.mac.identity=- -c.mac.hardenedRuntime=false
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          # electron-builder skips all signing on pull requests; an ad hoc signature involves no secret.
+          CSC_FOR_PULL_REQUEST: "true"
       # Signed build. Needs the secrets listed in docs/RELEASE_BLOCKERS.md. Notarization runs only on macOS.
       - name: Build installers (signed)
         if: env.HAS_CERT == 'true'
         shell: bash
         run: |
           if [ "$RUNNER_OS" = macOS ] && [ -z "$CSC_LINK" ]; then
-            CSC_IDENTITY_AUTO_DISCOVERY=false npm run desktop:dist -- -c.mac.identity=null
+            CSC_IDENTITY_AUTO_DISCOVERY=false npm run desktop:dist -- -c.mac.identity=- -c.mac.hardenedRuntime=false
           elif [ "$RUNNER_OS" = macOS ] && [ -n "$APPLE_TEAM_ID" ]; then
             npm run desktop:dist -- -c.mac.notarize=true
           else
@@ -130,14 +133,15 @@ jobs:
           grep -E "EnableNodeOptionsEnvironmentVariable is Disabled" <<< "$out"
           grep -E "EnableNodeCliInspectArguments is Disabled" <<< "$out"
           grep -E "OnlyLoadAppFromAsar is Enabled" <<< "$out"
-      # For the record only: an unsigned app is expected to be refused by Gatekeeper.
-      - name: Record how macOS judges the app's signature
+      # A broken signature makes a downloaded app "damaged" to macOS. Gatekeeper's refusal of an
+      # unsigned app is expected, and only recorded.
+      - name: Check the Mac app's signature is complete
         if: runner.os == 'macOS'
         shell: bash
         run: |
           app=$(ls -d release/mac*/Dohoro.app | head -1)
-          codesign -dv --verbose=2 "$app" 2>&1 || true
-          codesign --verify --deep --strict --verbose=2 "$app" 2>&1 || true
+          codesign -dv --verbose=2 "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
           spctl -a -vv "$app" 2>&1 || true
       # Start the packaged app twice. The second start must find what the first one saved.
       - name: Start the packaged app, close it, start it again

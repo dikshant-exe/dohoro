@@ -173,18 +173,21 @@ describe("the installer build steps", { skip: process.platform === "win32" && "r
     return readFileSync(join(home, "calls"), "utf8").trim();
   };
 
+  // Ad hoc, not skipped: skipping leaves Apple chip builds with a signature macOS calls broken.
+  const adHoc = /-c\.mac\.identity=- -c\.mac\.hardenedRuntime=false/;
+
   for (const file of [".github/workflows/ci.yml", ".github/workflows/release.yml"]) {
     it(`${file.split("/").pop()}: signs on a Mac only when there is a certificate, and only then`, () => {
       // electron-builder never signs while the setting is null, whatever certificate it is given.
       assert.notEqual(mac.identity, null, "package.json would stop every Mac build from being signed");
       const unsigned = step(file, "Build installers (unsigned)");
-      assert.match(build(unsigned, { RUNNER_OS: "macOS" }), /-c\.mac\.identity=null/);
+      assert.match(build(unsigned, { RUNNER_OS: "macOS" }), adHoc);
       const signed = step(file, "Build installers (signed)");
       const withCertificate = build(signed, { RUNNER_OS: "macOS", CSC_LINK: "certificate", APPLE_TEAM_ID: "TEAM" });
-      assert.doesNotMatch(withCertificate, /identity=null/);
+      assert.doesNotMatch(withCertificate, /identity=|hardenedRuntime/);
       assert.match(withCertificate, /-c\.mac\.notarize=true/);
       // Only a Windows certificate is stored: the Mac build stays unsigned, as before.
-      assert.match(build(signed, { RUNNER_OS: "macOS" }), /-c\.mac\.identity=null/);
+      assert.match(build(signed, { RUNNER_OS: "macOS" }), adHoc);
       assert.equal(build(signed, { RUNNER_OS: "Windows" }), "run desktop:dist");
     });
   }
