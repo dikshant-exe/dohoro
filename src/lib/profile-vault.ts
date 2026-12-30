@@ -116,6 +116,7 @@ export function lockProfile(profile: string): "locked" | "no-key" | "empty" | "t
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
     return "empty";
   }
+  let step = "packing";
   try {
     const sealed = sealBytes(pack(profile));
     if (!sealed) return "no-key";
@@ -124,13 +125,16 @@ export function lockProfile(profile: string): "locked" | "no-key" | "empty" | "t
     const back = openBytes(sealed);
     if (!back) throw new Error("could not verify the encrypted copy");
     gunzipSync(back);
+    step = "writing";
     writeFileSync(`${file}.tmp`, sealed);
     if (!readFileSync(`${file}.tmp`).equals(sealed)) throw new Error("could not verify the encrypted copy on disk");
+    step = "renaming";
     renameSync(`${file}.tmp`, file);
+    step = "removing the plain copy";
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
     return "locked";
   } catch (err) {
-    logError("profile", `Could not encrypt website sign-ins: ${(err as Error).message}`);
+    logError("profile", `Could not encrypt website sign-ins (${step}): ${(err as Error).message}`);
     return "too-large";
   }
 }
