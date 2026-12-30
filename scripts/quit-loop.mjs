@@ -1,7 +1,8 @@
 /**
  * Quits the built desktop app over and over with the Dohoro browser open, and checks every time
  * that website sign-ins were encrypted, the plain folder removed, and the sign-in still there at
- * the next start. Run after `npm run desktop:dist`:
+ * the next start. Every fourth round kills the whole app instead, and checks that the next start
+ * encrypts what was left and keeps the sign-in. Run after `npm run desktop:dist`:
  *   node scripts/quit-loop.mjs <path to the packaged program> [rounds]
  * It uses its own throwaway data folders. Ports 47821 and 9333 must be free.
  */
@@ -74,6 +75,28 @@ async function quit() {
   return Date.now() - asked;
 }
 
+/** Ends the app and everything it started at once, as a crash or Task Manager would. */
+async function forceQuit() {
+  const gone = new Promise((r) => (app.exitCode === null && !app.signalCode ? app.once("exit", r) : r()));
+  if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(app.pid), "/T", "/F"], { stdio: "ignore" });
+  else {
+    const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }).trim().split("\n").map((l) => l.trim().split(/\s+/).map(Number));
+    const tree = [app.pid];
+    for (const pid of tree) tree.push(...rows.filter(([, parent]) => parent === pid).map(([child]) => child));
+    for (const pid of tree) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        /* already gone */
+      }
+    }
+  }
+  await gone;
+  app.stdout.destroy();
+  app.stderr.destroy();
+  await wait(1000);
+}
+
 /** Looks into the Dohoro browser the way the tests do, to plant and read a made-up sign-in. */
 async function cookies(plant) {
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${DEBUG}`);
@@ -87,34 +110,56 @@ async function cookies(plant) {
 const failures = [];
 const times = [];
 let expected;
+let alsoFine; // planted just before a forced end, so the browser may or may not have saved it
+let killed = false;
+let forced = 0;
 for (let round = 0; round < rounds; round++) {
   // A new computer every fourth round: the first launch of a browser profile is the busiest one.
   if (round % 4 === 0) {
     if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
     profile = mkdtempSync(join(tmpdir(), "dohoro-quit-"));
-    expected = undefined;
+    expected = alsoFine = undefined;
+    killed = false;
   }
+  const force = round % 4 === 2;
   const data = join(profile, "data");
   const plain = join(data, "browser-profile");
   const dwell = [0, 500, 2000, 6000][round % 4 === 0 ? 2 : Math.floor(Math.random() * 4)];
   try {
     await start();
+    if (killed) {
+      assert.ok(existsSync(`${plain}.enc`), "the start after a forced end did not encrypt what was left");
+      assert.equal(existsSync(plain), false, "a plain copy was left after the start that follows a forced end");
+      killed = false;
+    }
     if (round % 4 === 0) await api("/api/accept", { agree: true });
     await api("/api/browser", { action: "open", url: BASE });
-    if (expected) assert.equal(await cookies(), expected, "the sign-in from the last round is gone after the restart");
-    expected = `made-up-${round}`;
-    assert.equal(await cookies(expected), expected);
+    if (expected) {
+      const found = await cookies();
+      assert.ok(found === expected || (alsoFine && found === alsoFine), "the sign-in from before is gone after the restart");
+    }
+    const value = `made-up-${round}`;
+    assert.equal(await cookies(value), value);
     await wait(dwell);
-    const took = await quit();
-    times.push(took);
-    assert.ok(existsSync(`${plain}.enc`), "no encrypted copy after quitting");
-    assert.equal(existsSync(plain), false, "a plain copy was left after quitting");
+    if (force) {
+      alsoFine = value;
+      await forceQuit();
+      killed = true;
+      forced++;
+    } else {
+      times.push(await quit());
+      expected = value;
+      alsoFine = undefined;
+      assert.ok(existsSync(`${plain}.enc`), "no encrypted copy after quitting");
+      assert.equal(existsSync(plain), false, "a plain copy was left after quitting");
+    }
     for (const file of [join(data, "logs", "app.log"), join(profile, "server.log")]) {
       assert.ok(!read(file).includes(token), `${file} holds the access token`);
-      assert.ok(!read(file).includes(expected), `${file} holds a cookie value`);
+      assert.ok(!read(file).includes(value), `${file} holds a cookie value`);
     }
   } catch (err) {
     failures.push(round);
+    killed = false;
     console.log(`FAIL round ${round} (fresh: ${round % 4 === 0}, open for ${dwell} ms): ${err.message}`);
     console.log(`    data folder: ${existsSync(data) ? readdirSync(data).join(", ") : "(none)"}`);
     if (existsSync(plain)) console.log(`    plain profile holds: ${readdirSync(plain).join(", ")}`);
@@ -122,12 +167,12 @@ for (let round = 0; round < rounds; round++) {
     console.log(`    server.log:\n${read(join(profile, "server.log")).slice(-1500)}`);
     console.log(`    app output:\n${output.slice(-1500)}`);
     if (app && app.exitCode === null && !app.signalCode) await quit().catch(() => {});
-    expected = undefined;
+    expected = alsoFine = undefined;
   }
   if (round % 10 === 9) console.log(`${round + 1} rounds, ${failures.length} failed`);
 }
 times.sort((a, b) => a - b);
 console.log(`quit times ms: median ${times[times.length >> 1]}, slowest ${times.at(-1)}`);
 rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
-console.log(`${rounds - failures.length} of ${rounds} quits left the sign-ins encrypted and working`);
+console.log(`${rounds - failures.length} of ${rounds} rounds left the sign-ins encrypted and working (${forced} of them forced ends)`);
 process.exit(failures.length ? 1 : 0);

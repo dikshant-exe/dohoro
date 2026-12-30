@@ -22,21 +22,56 @@ const MAX_BYTES = 300 * 1024 * 1024;
 
 const sealedFile = (profile: string) => `${profile}.enc`;
 
+/**
+ * Windows refuses to read, rename or delete a file while another program has it open, which antivirus
+ * scanners do to files that were just written. It is over in moments, so try again for about 3 seconds.
+ */
+const PASSING = new Set(["EPERM", "EBUSY", "EACCES", "ENOTEMPTY"]);
+function retry<T>(action: () => T): T {
+  for (let wait = 50; ; wait *= 2) {
+    try {
+      return action();
+    } catch (err) {
+      if (wait > 1600 || !PASSING.has((err as NodeJS.ErrnoException).code ?? "")) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+    }
+  }
+}
+
+/** Processes the browser started can outlive it for a moment, and Windows keeps their folder until they go. */
+const removeFolder = (dir: string) => retry(() => rmSync(dir, { recursive: true, force: true, maxRetries: 2 }));
+
+/** Held open by a browser that is still running, and empty. Nothing is lost without them. */
+const isLockFile = (name: string) => name === "lockfile" || name === "LOCK" || name.startsWith("Singleton");
+const gone = (err: unknown) => (err as NodeJS.ErrnoException).code === "ENOENT";
+
+/**
+ * Every file of the profile. A file that cannot be read stops the whole thing: the plain folder is
+ * deleted afterwards, so leaving one out would destroy it.
+ */
 function walk(root: string, dir: string, out: { rel: string; data: Buffer }[], total: { n: number }) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  let entries;
+  try {
+    entries = retry(() => readdirSync(dir, { withFileTypes: true }));
+  } catch (err) {
+    if (gone(err) && dir !== root) return; // the browser tidied it away
+    throw err;
+  }
+  for (const entry of entries) {
     if (SKIP.has(entry.name)) continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) walk(root, full, out, total);
     else if (entry.isFile()) {
+      let data: Buffer;
       try {
-        const data = readFileSync(full);
-        total.n += data.length;
-        if (total.n > MAX_BYTES) throw new Error("profile too large to protect");
-        out.push({ rel: relative(root, full).split(sep).join("/"), data });
+        data = isLockFile(entry.name) ? readFileSync(full) : retry(() => readFileSync(full));
       } catch (err) {
-        if ((err as Error).message === "profile too large to protect") throw err;
-        // A file Chromium still holds open (lock files, sockets). Not needed to keep sign-ins.
+        if (gone(err) || isLockFile(entry.name)) continue;
+        throw new Error(`a file is in use or cannot be read: ${relative(root, full)} (${(err as NodeJS.ErrnoException).code})`);
       }
+      total.n += data.length;
+      if (total.n > MAX_BYTES) throw new Error("profile too large to protect");
+      out.push({ rel: relative(root, full).split(sep).join("/"), data });
     }
   }
 }
@@ -107,14 +142,20 @@ export function unlockProfile(profile: string): boolean {
 export const stillSealed = (profile: string) => existsSync(sealedFile(profile)) && !existsSync(join(profile, MARK));
 
 /** Call after the browser has closed. Encrypts and removes the plain folder when a key exists. */
-export function lockProfile(profile: string): "locked" | "no-key" | "empty" | "too-large" {
+export function lockProfile(profile: string): "locked" | "no-key" | "empty" | "failed" {
   if (!hasFiles(profile)) return "empty";
   if (!vaultState().protected) return "no-key";
   // An encrypted copy beside a folder without the mark means unpacking was cut off. Sealing that
   // folder would replace every saved sign-in with whatever had been written so far.
+  // It is also what is left when a plain copy could not be fully removed after sealing.
   if (existsSync(sealedFile(profile)) && !existsSync(join(profile, MARK))) {
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
-    return "empty";
+    try {
+      removeFolder(profile);
+      return "empty";
+    } catch (err) {
+      logError("profile", `Could not remove the rest of the plain sign-in folder: ${(err as Error).message}`);
+      return "failed";
+    }
   }
   let step = "packing";
   try {
@@ -126,16 +167,18 @@ export function lockProfile(profile: string): "locked" | "no-key" | "empty" | "t
     if (!back) throw new Error("could not verify the encrypted copy");
     gunzipSync(back);
     step = "writing";
-    writeFileSync(`${file}.tmp`, sealed);
-    if (!readFileSync(`${file}.tmp`).equals(sealed)) throw new Error("could not verify the encrypted copy on disk");
+    retry(() => writeFileSync(`${file}.tmp`, sealed));
+    if (!retry(() => readFileSync(`${file}.tmp`)).equals(sealed)) throw new Error("could not verify the encrypted copy on disk");
     step = "renaming";
-    renameSync(`${file}.tmp`, file);
+    retry(() => renameSync(`${file}.tmp`, file));
     step = "removing the plain copy";
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    // The mark goes first: if only part of the folder can be removed, what remains is never trusted.
+    retry(() => rmSync(join(profile, MARK), { force: true }));
+    removeFolder(profile);
     return "locked";
   } catch (err) {
     logError("profile", `Could not encrypt website sign-ins (${step}): ${(err as Error).message}`);
-    return "too-large";
+    return "failed";
   }
 }
 

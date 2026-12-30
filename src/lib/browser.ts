@@ -1,10 +1,12 @@
 import { chromium, type BrowserContext, type LaunchOptions } from "playwright";
 import { runnerValue } from "@/lib/access";
+import { join } from "node:path";
 import { dataDir } from "@/lib/paths";
 import { checkRequest } from "@/lib/netpolicy";
 import { startGuard } from "@/lib/netguard";
 import { logError } from "@/lib/log";
-import { lockProfileWhenClosed, stillSealed, unlockProfile } from "@/lib/profile-vault";
+import { lockProfileWhenClosed, profileState, stillSealed, unlockProfile } from "@/lib/profile-vault";
+import { vaultState } from "@/lib/vault";
 
 /** Prefer the Chrome or Edge already installed; fall back to Playwright's Chromium. */
 const CHANNELS = process.env.DONEONCE_BROWSER ? [process.env.DONEONCE_BROWSER] : ["chrome", "msedge", "chromium"];
@@ -159,6 +161,11 @@ export async function closeProfileAndLock() {
   await closeProfile();
   await state.__donceOpening;
   await state.__donceLocking?.catch(() => {});
+  // The browser's "closed" event is what starts encrypting. If closing failed it never came, and if
+  // encrypting failed this is one more attempt before the app goes.
+  // Named without dataDir("browser-profile"), which would bring the removed folder back as an empty one.
+  const profile = join(dataDir(), "browser-profile");
+  if (profileState(profile) === "plain" && vaultState().protected) await lockProfileWhenClosed(profile);
 }
 
 export async function closeProfile(owner?: string) {
