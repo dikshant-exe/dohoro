@@ -91,6 +91,21 @@ describe("encrypting sign-ins while another program holds a file (Windows)", { s
     await intact(dir);
   });
 
+  // Seen in the packaged app: "removing the plain copy: EPERM ... browser-profile". A process that the
+  // browser started can outlive it for a moment, and Windows will not remove a folder it is still in.
+  it("waits for a process still inside the folder, then removes it", async () => {
+    const { lockProfile } = await import("../src/lib/profile-vault");
+    const dir = profile();
+    const child = spawn(process.execPath, ["-e", "process.stdout.write('held'); setTimeout(() => {}, 2500)"], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+    const exited = new Promise((r) => child.once("exit", r));
+    await new Promise((r) => child.stdout!.once("data", r));
+    const result = lockProfile(dir);
+    await exited;
+    assert.equal(result, "locked");
+    assert.equal(existsSync(dir), false);
+    await intact(dir);
+  });
+
   it("keeps the whole encrypted copy when the plain one cannot be fully removed", async () => {
     const { lockProfile } = await import("../src/lib/profile-vault");
     const dir = profile();
@@ -138,6 +153,23 @@ describe("quitting when closing the browser fails", () => {
     // A browser whose close() fails never reports "closed", which is what normally starts encrypting.
     const state = globalThis as { __donceProfile?: unknown };
     state.__donceProfile = { owner: "signing in", context: { close: () => Promise.reject(new Error("browser gone")) } };
+    await closeProfileAndLock();
+    assert.equal(existsSync(`${dir}.enc`), true);
+    assert.equal(existsSync(dir), false);
+  });
+});
+
+describe("quitting when all goes well", () => {
+  it("leaves no plain folder behind, not even an empty one", async () => {
+    const { closeProfileAndLock } = await import("../src/lib/browser");
+    const { lockProfile } = await import("../src/lib/profile-vault");
+    const { dataDir } = await import("../src/lib/paths");
+    const dir = dataDir("browser-profile");
+    mkdirSync(join(dir, "Default"), { recursive: true });
+    writeFileSync(join(dir, "Default/Preferences"), "preferences");
+    const state = globalThis as { __donceProfile?: unknown; __donceLocking?: unknown };
+    // As the real browser does: closing it reports "closed", which encrypts.
+    state.__donceProfile = { owner: "signing in", context: { close: async () => void (state.__donceLocking = Promise.resolve(lockProfile(dir))) } };
     await closeProfileAndLock();
     assert.equal(existsSync(`${dir}.enc`), true);
     assert.equal(existsSync(dir), false);

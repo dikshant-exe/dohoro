@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/quit-loop.yml
       - scripts/quit-loop.mjs
+      - tests/quit.test.ts
       - electron/**
       - src/lib/browser.ts
       - src/lib/profile-vault.ts
