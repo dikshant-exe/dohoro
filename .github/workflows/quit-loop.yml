@@ -32,3 +32,13 @@ jobs:
       - run: npx electron-builder --publish never --dir
       - run: node scripts/quit-loop.mjs release/win-unpacked/Dohoro.exe 80
         timeout-minutes: 45
+
+  # Real file locks need real Windows. This runs on its own so it reports even when another job fails.
+  failure-paths:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsx --test tests/quit.test.ts
