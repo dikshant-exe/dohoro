@@ -24,11 +24,31 @@ function token() {
 }
 
 /**
+ * On Windows, what safeStorage locks can only be read again with a key of Electron's own, which it keeps
+ * in "Local State" and writes to disk some seconds after first making it. Ended by force before then
+ * (Task Manager, a power cut, an installer), the next start makes a new one and ours is lost for good.
+ * So ours is not saved, or used, until that one is on disk. Only the very first launch has to wait.
+ */
+async function electronKeyOnDisk() {
+  if (process.platform !== "win32") return true;
+  const file = join(app.getPath("userData"), "Local State");
+  for (let i = 0; i < 150 && !app.isQuitting; i++) {
+    try {
+      if (JSON.parse(readFileSync(file, "utf8")).os_crypt?.encrypted_key) return true;
+    } catch {
+      // not written yet
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
+
+/**
  * The key that locks saved passwords. It is random, and it is stored only after the
  * operating system's own secure store has locked it (Windows, macOS Keychain,
  * Linux Secret Service). Returns null when that store is not really available.
  */
-function vaultKey() {
+async function vaultKey() {
   try {
     if (!safeStorage.isEncryptionAvailable()) return null;
     // On Linux without a keyring Electron falls back to a fixed built-in password. That is not protection.
@@ -36,7 +56,9 @@ function vaultKey() {
     const file = join(app.getPath("userData"), "vault.key");
     if (existsSync(file)) return safeStorage.decryptString(readFileSync(file));
     const key = randomBytes(32).toString("base64");
-    writeFileSync(file, safeStorage.encryptString(key), { mode: 0o600 });
+    const locked = safeStorage.encryptString(key);
+    if (!(await electronKeyOnDisk())) return null; // tried again at the next start
+    writeFileSync(file, locked, { mode: 0o600 });
     return key;
   } catch {
     return null; // for example the keychain was locked or reset: say so, do not pretend
@@ -46,9 +68,10 @@ function vaultKey() {
 /** Written by the server when it cannot open its data, so the person is told why. */
 const startupNote = () => join(app.getPath("userData"), "data", "startup-error.txt");
 
-function startServer() {
+async function startServer() {
   rmSync(startupNote(), { force: true });
-  const key = vaultKey();
+  const key = await vaultKey();
+  if (app.isQuitting) return;
   const log = createWriteStream(join(app.getPath("userData"), "server.log"));
   server = utilityProcess.fork(join(serverDir, "server.js"), [], {
     cwd: serverDir,
@@ -166,7 +189,7 @@ else {
       ]),
     );
     try {
-      startServer();
+      await startServer();
       await waitForServer();
       ready = true;
       // Closed while still starting: no window to open, and nothing has gone wrong.

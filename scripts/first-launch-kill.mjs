@@ -18,9 +18,10 @@ const up = () => fetch(`${BASE}/api/health`).then((r) => r.ok, () => false);
 
 let app;
 let profile;
-async function start() {
+async function start({ waitForIt = true } = {}) {
   const args = [`--user-data-dir=${profile}`, ...(process.platform === "linux" ? ["--no-sandbox"] : [])];
   app = spawn(program, args, { stdio: "ignore", env: { ...process.env, DONEONCE_SMOKE: "" } });
+  if (!waitForIt) return;
   for (let i = 0; i < 300; i++) {
     if (await up()) return;
     await wait(200);
@@ -50,11 +51,12 @@ const savedByElectron = () => {
 };
 
 let failed = 0;
-const delays = [0, 0, 0, 1000, 1000, 3000, 3000, 6000];
+// A negative delay ends it that long after launching, while it is still starting.
+const delays = [-1000, -3000, 0, 0, 0, 1000, 3000, 6000];
 for (const [round, delay] of delays.entries()) {
   profile = mkdtempSync(join(tmpdir(), "dohoro-first-"));
-  await start();
-  await wait(delay);
+  await start({ waitForIt: delay >= 0 });
+  await wait(Math.abs(delay));
   await kill();
   const saved = savedByElectron();
   await start();
@@ -63,7 +65,7 @@ for (const [round, delay] of delays.entries()) {
   await kill();
   const ok = settings.storage.protected === true;
   if (!ok) failed++;
-  console.log(`round ${round}: killed ${delay} ms after start; Electron's own key on disk: ${saved}; protected at next start: ${ok}`);
+  console.log(`round ${round}: killed ${Math.abs(delay)} ms after ${delay < 0 ? "launch" : "it was ready"}; Electron's own key on disk: ${saved}; protected at next start: ${ok}`);
   rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
 }
 console.log(`${delays.length - failed} of ${delays.length} first launches kept the key`);

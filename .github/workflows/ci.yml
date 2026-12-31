@@ -183,6 +183,11 @@ jobs:
             Linux) xvfb-run -a node scripts/packaged-journey.mjs release/linux-unpacked/dohoro ;;
           esac
         timeout-minutes: 10
+      # Windows only loses the key this way; see electronKeyOnDisk in electron/main.cjs.
+      - name: Force-quit just after the first launch
+        if: runner.os == 'Windows'
+        run: node scripts/first-launch-kill.mjs release/win-unpacked/Dohoro.exe
+        timeout-minutes: 10
       - uses: actions/upload-artifact@v7
         with:
           name: installers-${{ matrix.os }}
