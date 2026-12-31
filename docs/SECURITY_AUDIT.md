@@ -208,6 +208,9 @@ Request checks were read again (loopback Host, same-origin writes, token or sess
 
 ## Open items
 
+- 2026-12-31: `ws` 8.23.2 (used by the database library) was flagged high; the lock file now has 8.23.4 and
+  `npm audit --omit=dev` reports nothing. Two development-only notices remain (`tar` low, `minimatch` moderate).
+
 - **Linux desktop sandbox.** The AppImage launcher made by electron-builder starts Dohoro with `--no-sandbox` when the
   system does not allow unprivileged user namespaces (the default on Ubuntu 23.10 and later), and its desktop entry
   always passes that flag. On those systems Electron's renderer sandbox is off. The window only loads Dohoro's own
