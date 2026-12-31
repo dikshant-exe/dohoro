@@ -9,6 +9,7 @@ on:
       - scripts/quit-loop.mjs
       - scripts/first-launch-kill.mjs
       - scripts/upgrade-check.mjs
+      - hotfix/**
       - src/lib/vault.ts
       - tests/quit.test.ts
       - electron/**
@@ -57,6 +58,35 @@ jobs:
       - run: npm run desktop:prepare
       - run: npx electron-builder --publish never --dir
       - run: node scripts/first-launch-kill.mjs release/win-unpacked/Dohoro.exe
+        timeout-minutes: 15
+
+  # The smallest possible fix on 0.8.6, built and tried. Nothing is published and no version changes.
+  hotfix-0-8-6:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: 0.8.6 with only the key-loss patch
+        shell: bash
+        run: |
+          git worktree add ../old v0.8.6
+          git -C ../old apply "$PWD/hotfix/0.8.6-key-loss.patch"
+          cd ../old && npm ci && npm run desktop:prepare && npx electron-builder --publish never --win nsis
+      - run: npm ci
+      - name: First launches force-closed
+        shell: bash
+        run: node scripts/first-launch-kill.mjs ../old/release/win-unpacked/Dohoro.exe
+        timeout-minutes: 10
+      - name: Installed over the published 0.8.6
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEALTHY_ONLY: "1"
+        run: |
+          gh release download v0.8.6 --dir published --pattern Dohoro-Setup-0.8.6.exe
+          node scripts/upgrade-check.mjs published/Dohoro-Setup-0.8.6.exe "$(ls ../old/release/Dohoro-Setup-*.exe)"
         timeout-minutes: 15
 
   # The published installer, with the new build installed over it.

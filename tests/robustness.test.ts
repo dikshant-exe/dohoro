@@ -192,3 +192,35 @@ describe("the installer build steps", { skip: process.platform === "win32" && "r
     });
   }
 });
+
+describe("a database upgrade that stops part way", () => {
+  it("leaves the database as it was, so it can simply run again", async () => {
+    const { createClient } = await import("@libsql/client");
+    const { drizzle } = await import("drizzle-orm/libsql");
+    const { migrate } = await import("drizzle-orm/libsql/migrator");
+    const { cpSync, mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "dohoro-migration-"));
+    const client = createClient({ url: `file:${join(dir, "db")}` });
+    const db = drizzle(client);
+    await migrate(db, { migrationsFolder: "drizzle" });
+    await client.execute("CREATE TABLE kept (x)");
+    await client.execute("INSERT INTO kept VALUES (7)");
+    const applied = async () => Number((await client.execute("SELECT count(*) AS n FROM __drizzle_migrations")).rows[0]!.n);
+    const before = await applied();
+
+    const next = join(dir, "drizzle");
+    cpSync("drizzle", next, { recursive: true });
+    const journal = JSON.parse(readFileSync(join(next, "meta/_journal.json"), "utf8"));
+    journal.entries.push({ ...journal.entries.at(-1), idx: journal.entries.length, tag: "9999_stops", when: Date.now() + 1000 });
+    writeFileSync(join(next, "meta/_journal.json"), JSON.stringify(journal));
+    writeFileSync(join(next, "9999_stops.sql"), "CREATE TABLE half (x);\n--> statement-breakpoint\nDELETE FROM kept;\n--> statement-breakpoint\nINSERT INTO missing VALUES (1);\n");
+
+    await assert.rejects(migrate(db, { migrationsFolder: next }));
+    assert.equal((await client.execute("SELECT name FROM sqlite_master WHERE name = 'half'")).rows.length, 0);
+    assert.equal((await client.execute("SELECT x FROM kept")).rows.length, 1);
+    assert.equal(await applied(), before);
+    client.close();
+  });
+});

@@ -170,6 +170,12 @@ assert.equal(await signIn(), "from-the-old-version");
 await quit();
 done("upgraded: same key, saved AI key, sign-in, workflow and stop list all usable");
 
+// For a build that only stops keys being lost, and so has none of the newer messages checked below.
+if (process.env.HEALTHY_ONLY) {
+  ai.close();
+  process.exit(0);
+}
+
 console.log("--- B. the old version loses its key by being force-closed after its first launch");
 await clean();
 await install(OLD);
