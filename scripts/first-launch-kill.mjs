@@ -66,7 +66,11 @@ for (const [round, delay] of delays.entries()) {
   const ok = settings.storage.protected === true;
   if (!ok) failed++;
   console.log(`round ${round}: killed ${Math.abs(delay)} ms after ${delay < 0 ? "launch" : "it was ready"}; Electron's own key on disk: ${saved}; protected at next start: ${ok}`);
-  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  try {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  } catch {
+    /* a process still going; the folder is a throwaway in the temporary directory */
+  }
 }
 console.log(`${delays.length - failed} of ${delays.length} first launches kept the key`);
 process.exit(failed ? 1 : 0);
