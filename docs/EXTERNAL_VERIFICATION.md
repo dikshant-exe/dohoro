@@ -9,7 +9,9 @@ CI does these on every push, with stand-ins for accounts and on GitHub's machine
 | Checked | Where |
 |---|---|
 | Installers build; the packaged app starts, runs the sample list, backs up, restores and restarts | Windows, both Mac types, Linux |
-| Quitting with the Dohoro browser open leaves only encrypted sign-ins | Windows and both Mac types. On Linux only that the browser closed properly (no key store). **One Windows run of eight on 2026-12-30 left no encrypted copy; the cause is not known** |
+| Quitting with the Dohoro browser open leaves only encrypted sign-ins | Windows and both Mac types. On Linux only that the browser closed properly (no key store). **One Windows run on 2026-12-30 left no encrypted copy; that failure is still unexplained** (see `SECURITY_AUDIT.md`) |
+| Quitting 320 times in a row with the browser open, every fourth end forced, keeps the sign-in and encrypts it | Windows (the `Quit loop` workflow) |
+| Sign-ins survive files held by another program and a browser slow to close | Windows file locks; a stand-in for the slow browser |
 | The Mac app's signature is complete (ad hoc, not Apple-issued) | Both Mac types |
 | Opening Dohoro again while it is still closing starts it | Windows, both Mac types, Linux |
 | The Dohoro browser is not given the key that unlocks passwords, or the access token | Linux |
@@ -224,7 +226,7 @@ Linux:                 ls -d ~/.config/dohoro/data/browser-profile*
 
 **Steps**
 1. **Teach**, type the site's address, **Sign in first**, sign in, **Close browser**. Wait ten seconds and list the files.
-2. Open the Dohoro browser again the same way. You should still be signed in. **Leave it open** and quit Dohoro (close the Dohoro window; on macOS use Quit). Wait ten seconds and list the files.
+2. Open the Dohoro browser again the same way. You should still be signed in. **Leave it open** and quit Dohoro (close the Dohoro window; on macOS use Quit). Wait one minute and list the files. On Windows, repeat this step ten times with your antivirus switched on, listing the files each time: CI machines do not have the programs your computer runs.
 3. Open the Dohoro browser again, leave it open, and sign out of Windows (or shut down) without quitting Dohoro. Sign back in and list the files **before** opening Dohoro. Then open Dohoro, wait ten seconds and list them again.
 4. Open Dohoro twice quickly: quit, and click its icon again at once.
 

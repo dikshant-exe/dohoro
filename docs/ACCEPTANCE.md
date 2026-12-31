@@ -68,6 +68,8 @@ Code at commit `4e587b5`; later commits change documentation only.
 - Quitting with the Dohoro browser open left only encrypted sign-ins on the Windows, Apple chip and Intel runners.
   The Linux runner has no key store. **On the previous commit one Windows build failed this check** (see
   `SECURITY_AUDIT.md`); the cause is not known.
+- 2026-12-30, commit `a8ca021`: Windows quit loop 320 of 320 rounds; push CI 12 of 12 jobs passed. The pull request
+  run did not pass (one crashed test process, see `RELEASE_BLOCKERS.md`).
 - Upgrade check, 2026-12-28, from source: data made by 0.8.6 (`main`) opened unchanged in 0.9.0, and a 0.8.6
   backup restored. 0.8.6 could also still open the data afterwards. Not repeated after the later restore changes.
 

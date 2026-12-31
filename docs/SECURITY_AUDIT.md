@@ -178,9 +178,28 @@ Fixed in this review, each with a test that failed before the change:
 
 | `mac.identity: null` also left Apple chip builds with a broken signature (`codesign`: "code has no resources but signature indicates they must be present"). macOS is expected to call such a download damaged (not tried on a real Mac) | Unsigned builds are signed ad hoc | CI `codesign --verify --deep --strict` |
 
-Open, cause unknown: in one Windows CI run (commit `97084e1`, pull request build) quitting with the Dohoro browser open
-left no encrypted sign-in file. The other seven Windows builds that day and the day before passed. The check now prints
-the app log when this happens.
+### Quitting on Windows did not always encrypt sign-ins
+
+**The first failure is still unexplained.** In one Windows CI run (commit `97084e1`, pull request build) quitting with
+the Dohoro browser open left no encrypted sign-in file. Its log was not captured and the same symptom has not been
+seen since, so none of what follows is proven to be its cause.
+
+Repeating the quit found two related faults on real Windows runners, and tests with real file locks found more:
+
+| Finding | Fix | Evidence |
+|---|---|---|
+| Removing the plain folder failed with `EPERM` after encrypting, leaving part of it on disk (1 quit of 640 on the old logic) | Removal is retried for longer, and tried again while quitting | Quit loop; `quit` |
+| A file held by another program was left out of the encrypted copy, and the plain folder was then deleted: **that data was lost** | Reads are retried; if a file still cannot be read, nothing is written or deleted | `quit` (Windows file lock) |
+| A briefly held encrypted copy made saving it fail | Writing and renaming are retried | `quit` |
+| A partly removed plain folder could keep its "unlocked" mark and later replace the good copy (found by reading the code) | The mark is removed first | `quit` |
+| If closing the browser failed, nothing encrypted the sign-ins | Quitting checks and encrypts itself | `quit` |
+| A browser slow to release its files used up the 15 s wait, and the 20 s shutdown limit cut off the second attempt (1 quit of 320, after the fixes above) | The limit is 45 s, and a slow release is logged | Quit loop; `quit` |
+
+After the last change the loop passed 320 Windows rounds (240 quits and 80 forced ends followed by a restart).
+Failures this rare can be absent from 320 rounds by chance, so this does not show they are gone.
+
+Still possible: a browser that keeps its files for longer than both waits (about 30 s) leaves sign-ins unencrypted
+until the next start. The log then says "did not release its files in time".
 
 The public 0.8.6 Apple chip download was inspected too: its app has no sealed signature (`Contents/_CodeSignature` is
 missing), as the failing build did.
