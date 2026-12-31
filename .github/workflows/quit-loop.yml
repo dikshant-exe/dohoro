@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/quit-loop.yml
       - scripts/quit-loop.mjs
+      - scripts/first-launch-kill.mjs
       - tests/quit.test.ts
       - electron/**
       - src/lib/browser.ts
@@ -43,3 +44,15 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx tsx --test tests/quit.test.ts
+
+  first-launch-kill:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run desktop:prepare
+      - run: npx electron-builder --publish never --dir
+      - run: node scripts/first-launch-kill.mjs release/win-unpacked/Dohoro.exe
+        timeout-minutes: 15
