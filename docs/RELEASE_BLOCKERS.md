@@ -3,7 +3,7 @@
 This lists everything that stops Dohoro from being called 1.0.0, why, and the exact action that clears it. Nothing here is hidden or downgraded. "Engineering" means code I can change; "External" means it needs your account, hardware, money or decision.
 
 ## Engineering blockers
-**Sign-ins on Windows (one failure unexplained).** One Windows CI run left no encrypted copy of website sign-ins after quitting with the Dohoro browser open. Related faults have since been reproduced and fixed (`SECURITY_AUDIT.md`), but none is proven to be that one. Do not promise that sign-ins are always encrypted after quitting.
+**Fixed: Windows could lose the encryption key** if force-closed soon after its first launch (`SECURITY_AUDIT.md`). Shown fixed on CI runners only, not on a real computer. **The public 0.8.6 has the same code**: its users are exposed until a fixed version is released, which is your decision.
 
 **Two Windows test crashes of unknown cause.** On 2026-12-30, on commit `a8ca021`, the `lifecycle` test process ended with a Windows access violation (exit code 3221225477) in the pull request run; the push run of the same commit passed. On `dab3fc8` one `repair` test failed with `fetch failed` in the push run with Edge and passed in the pull request run. Neither was reproduced or investigated to a cause.
 

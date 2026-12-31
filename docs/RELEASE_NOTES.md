@@ -15,6 +15,7 @@
 - **CSV files must be UTF-8** (in Excel, "CSV UTF-8"), with at most 200 columns and 10,000 lines.
 - **A second download with the same name** is saved as `name (2)` instead of replacing the first.
 - **Saved sign-ins** are kept when the keychain is unavailable for one start, and are encrypted when you quit with the Dohoro browser open.
+- **Windows could lose its encryption key:** if the app was force-closed within seconds of its very first launch, passwords and sign-ins stayed unencrypted from then on. Fixed; the first launch can take a few seconds longer. If Settings says no secure password store on Windows, see Troubleshooting.
 - **Sign-ins on Windows:** a file another program is holding (as antivirus scanners do) is waited for instead of being dropped. Quitting can now take up to 45 seconds if the browser is slow to close.
 - **Deleting really deletes:** a deleted run takes its downloaded files with it, a deleted workflow its teaching recording, and the database is rebuilt so the text does not linger in the file.
 - **A damaged database is explained:** Dohoro names the file, says how to recover, and leaves it untouched.

@@ -21,6 +21,8 @@ Settings → Test sign-in checks your account without sending. Gmail and Yahoo n
 **Settings says passwords are not encrypted.**
 Your computer has no secure password store available (some Linux setups), or you are running from the code. Install a Secret Service keyring such as GNOME Keyring, or use the desktop app on Windows or macOS.
 
+On Windows this can also mean the key was lost (the app was force-closed just after its first launch, in versions up to 0.8.6). Use **Help, Open data folder**, quit Dohoro, delete the file `vault.key` there, and open Dohoro. Then enter your email password and AI key again, use **Settings, Sign out of websites**, and sign in again. What the old key had locked cannot be recovered.
+
 **Something went wrong and I need to report it.**
 Open the data folder and look at `logs/app.log`. It holds short error lines with passwords and keys removed. Do not post private data in a public issue.
 

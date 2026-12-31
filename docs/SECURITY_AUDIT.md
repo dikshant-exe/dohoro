@@ -180,11 +180,27 @@ Fixed in this review, each with a test that failed before the change:
 
 ### Quitting on Windows did not always encrypt sign-ins
 
-**The first failure is still unexplained.** In one Windows CI run (commit `97084e1`, pull request build) quitting with
-the Dohoro browser open left no encrypted sign-in file. Its log was not captured and the same symptom has not been
-seen since, so none of what follows is proven to be its cause.
+**Root cause: on Windows the key was lost when the app was force-closed soon after its first launch.** Electron
+locks our key with a key of its own, which it keeps in `Local State` and writes to disk some seconds after making
+it. Ended by force before that (Task Manager, a power cut, an installer), the next start makes a new one and
+`vault.key` can never be read again. From then on the app reported no secure password store, and left saved
+passwords and sign-ins unencrypted, with nothing in the log. It was not a fault in quitting.
 
-Repeating the quit found two related faults on real Windows runners, and tests with real file locks found more:
+- The first launch in the packaged check is ended by force, so whether the key survived depended on how long the
+  run before it took.
+- Reproduced on a Windows runner: 0 of 8 first launches kept the key, including one ended 6 s after it was ready.
+  With the fix (the key is not saved or used until Electron's is on disk): 8 of 8.
+- A failing CI run on `b7020d4` showed the same missing encrypted copy, with the app reporting no password store.
+- The first run that failed (`97084e1`) did not record that report. That it had the same cause is an inference
+  from the identical symptom and steps.
+- 0.8.6 has the same key code. The loss was not tried with its installer.
+
+A computer where this already happened stays unprotected until `vault.key` is removed (`TROUBLESHOOTING.md`).
+The first launch on Windows can now take about ten seconds longer. If Electron's key is still not on disk after
+30 s, that session runs unprotected and the next start tries again.
+
+While looking for it, repeating the quit found two other faults on real Windows runners, and tests with real file
+locks found more:
 
 | Finding | Fix | Evidence |
 |---|---|---|

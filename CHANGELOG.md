@@ -9,6 +9,7 @@ The full list for every version is in [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES
 - Fixed data loss and wrong-send risks in restore, email approvals, CSV reading, run control and saved sign-ins.
 - A push to `main` now makes a draft release; nothing is public until you publish it.
 - Security fixes: forged approvals in backups, partial sign-in folders, address data in exports, masking of card and one-time codes, deleted text left in the database.
+- Windows: force-closing just after the first launch no longer loses the encryption key.
 - Windows: quitting no longer loses or skips sign-in files another program is holding; quitting may take up to 45 seconds.
 - A damaged database is named and left untouched.
 - Altered backups: database rebuilt from the app's own layout, unreadable values refused; lower backup memory use.

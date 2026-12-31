@@ -9,7 +9,7 @@ CI does these on every push, with stand-ins for accounts and on GitHub's machine
 | Checked | Where |
 |---|---|
 | Installers build; the packaged app starts, runs the sample list, backs up, restores and restarts | Windows, both Mac types, Linux |
-| Quitting with the Dohoro browser open leaves only encrypted sign-ins | Windows and both Mac types. On Linux only that the browser closed properly (no key store). **One Windows run on 2026-12-30 left no encrypted copy; that failure is still unexplained** (see `SECURITY_AUDIT.md`) |
+| Quitting with the Dohoro browser open leaves only encrypted sign-ins | Windows and both Mac types. On Linux only that the browser closed properly (no key store). Windows also: a force-close just after the first launch keeps the key (see `SECURITY_AUDIT.md`) |
 | Quitting 320 times in a row with the browser open, every fourth end forced, keeps the sign-in and encrypts it | Windows (the `Quit loop` workflow) |
 | Sign-ins survive files held by another program and a browser slow to close | Windows file locks; a stand-in for the slow browser |
 | The Mac app's signature is complete (ad hoc, not Apple-issued) | Both Mac types |
@@ -229,6 +229,7 @@ Linux:                 ls -d ~/.config/dohoro/data/browser-profile*
 2. Open the Dohoro browser again the same way. You should still be signed in. **Leave it open** and quit Dohoro (close the Dohoro window; on macOS use Quit). Wait one minute and list the files. On Windows, repeat this step ten times with your antivirus switched on, listing the files each time: CI machines do not have the programs your computer runs.
 3. Open the Dohoro browser again, leave it open, and sign out of Windows (or shut down) without quitting Dohoro. Sign back in and list the files **before** opening Dohoro. Then open Dohoro, wait ten seconds and list them again.
 4. Open Dohoro twice quickly: quit, and click its icon again at once.
+5. Windows only, on a user account that has never run Dohoro (or after moving `%APPDATA%\dohoro` aside): install, open, and as soon as the window appears end every Dohoro process in Task Manager. Open it again. Settings must still say passwords are protected.
 
 **Expected:** after steps 1 and 2 there is `browser-profile.enc` and **no** `browser-profile` folder. In step 3 Windows may not give Dohoro time to finish, so a plain folder before opening is possible: record it; after opening Dohoro it must be encrypted again and you still signed in. Step 4 ends with Dohoro open.
 
