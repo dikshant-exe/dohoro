@@ -8,6 +8,8 @@ on:
       - .github/workflows/quit-loop.yml
       - scripts/quit-loop.mjs
       - scripts/first-launch-kill.mjs
+      - scripts/upgrade-check.mjs
+      - src/lib/vault.ts
       - tests/quit.test.ts
       - electron/**
       - src/lib/browser.ts
@@ -56,3 +58,24 @@ jobs:
       - run: npx electron-builder --publish never --dir
       - run: node scripts/first-launch-kill.mjs release/win-unpacked/Dohoro.exe
         timeout-minutes: 15
+
+  # The published installer, with the new build installed over it.
+  upgrade-from-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run desktop:prepare
+      - run: npx electron-builder --publish never --win nsis
+      - name: Download the released installer and check it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.8.6 --dir old --pattern Dohoro-Setup-0.8.6.exe --pattern SHA256SUMS.txt
+          cd old && grep 'Dohoro-Setup-0.8.6.exe' SHA256SUMS.txt | sha256sum --check
+      - shell: bash
+        run: node scripts/upgrade-check.mjs old/Dohoro-Setup-0.8.6.exe "$(ls release/Dohoro-Setup-*.exe)"
+        timeout-minutes: 20

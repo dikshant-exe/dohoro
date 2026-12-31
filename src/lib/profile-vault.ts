@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { openBytes, sealBytes, vaultState } from "@/lib/vault";
@@ -108,6 +108,28 @@ function unpack(blob: Buffer, into: string) {
   }
 }
 
+/** Written through to the disk, not only to the system's memory: the original is deleted next. */
+function writeDurably(file: string, data: Buffer) {
+  const fd = openSync(file, "w");
+  try {
+    writeFileSync(fd, data);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The contents of the encrypted copy, or null if it cannot be opened in full with the key there is now. */
+function openSealed(profile: string): Buffer | null {
+  try {
+    const plain = openBytes(readFileSync(sealedFile(profile)));
+    if (plain) gunzipSync(plain);
+    return plain;
+  } catch {
+    return null;
+  }
+}
+
 const hasFiles = (dir: string) => existsSync(dir) && readdirSync(dir).length > 0;
 
 /** Call before opening the browser. Returns false only if an encrypted profile could not be unlocked. */
@@ -116,17 +138,16 @@ export function unlockProfile(profile: string): boolean {
   if (!existsSync(file)) return true;
   // A folder that was fully unlocked and then survived a crash is newer than the encrypted copy.
   // Keep it; it is sealed on close. A folder without the mark is a half-finished unlock: start over.
-  if (hasFiles(profile)) {
-    if (existsSync(join(profile, MARK))) return true;
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
-  }
-  const plain = openBytes(readFileSync(file));
+  if (hasFiles(profile) && existsSync(join(profile, MARK))) return true;
+  const plain = openSealed(profile);
   if (!plain) {
     // The key can be missing for one start only (a locked keyring, a refused keychain prompt), so the
     // encrypted copy stays where it is. "Sign out of all websites" removes it for good.
     logError("profile", "Could not unlock saved website sign-ins (key missing or changed). They were left as they are.");
     return false;
   }
+  // Only now that the whole copy is known to open is the half-finished folder thrown away.
+  if (hasFiles(profile)) rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   try {
     unpack(plain, profile);
     writeFileSync(join(profile, MARK), "");
@@ -149,6 +170,10 @@ export function lockProfile(profile: string): "locked" | "no-key" | "empty" | "f
   // folder would replace every saved sign-in with whatever had been written so far.
   // It is also what is left when a plain copy could not be fully removed after sealing.
   if (existsSync(sealedFile(profile)) && !existsSync(join(profile, MARK))) {
+    if (!openSealed(profile)) {
+      logError("profile", "A plain sign-in folder was left beside an encrypted copy that cannot be opened. Both were left as they are.");
+      return "failed";
+    }
     try {
       removeFolder(profile);
       return "empty";
@@ -167,7 +192,7 @@ export function lockProfile(profile: string): "locked" | "no-key" | "empty" | "f
     if (!back) throw new Error("could not verify the encrypted copy");
     gunzipSync(back);
     step = "writing";
-    retry(() => writeFileSync(`${file}.tmp`, sealed));
+    retry(() => writeDurably(`${file}.tmp`, sealed));
     if (!retry(() => readFileSync(`${file}.tmp`)).equals(sealed)) throw new Error("could not verify the encrypted copy on disk");
     step = "renaming";
     retry(() => renameSync(`${file}.tmp`, file));

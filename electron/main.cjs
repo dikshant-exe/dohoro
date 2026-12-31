@@ -1,7 +1,7 @@
 /** The desktop app: starts the local server on this computer only, and shows it in a window. */
 const { app, BrowserWindow, Menu, utilityProcess, shell, dialog, clipboard, safeStorage, session } = require("electron");
 const { createHmac, randomBytes } = require("node:crypto");
-const { existsSync, readFileSync, writeFileSync, createWriteStream, rmSync } = require("node:fs");
+const { existsSync, readFileSync, writeFileSync, renameSync, createWriteStream, rmSync } = require("node:fs");
 const { join } = require("node:path");
 
 const PORT = Number(process.env.DONEONCE_PORT ?? 47821);
@@ -43,6 +43,8 @@ async function electronKeyOnDisk() {
   return false;
 }
 
+const keyFile = () => join(app.getPath("userData"), "vault.key");
+
 /**
  * The key that locks saved passwords. It is random, and it is stored only after the
  * operating system's own secure store has locked it (Windows, macOS Keychain,
@@ -53,12 +55,15 @@ async function vaultKey() {
     if (!safeStorage.isEncryptionAvailable()) return null;
     // On Linux without a keyring Electron falls back to a fixed built-in password. That is not protection.
     if (process.platform === "linux" && ["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend())) return null;
-    const file = join(app.getPath("userData"), "vault.key");
+    const file = keyFile();
+    // A key that is there but cannot be read is never replaced: what it locked would be lost for certain.
     if (existsSync(file)) return safeStorage.decryptString(readFileSync(file));
     const key = randomBytes(32).toString("base64");
     const locked = safeStorage.encryptString(key);
     if (!(await electronKeyOnDisk())) return null; // tried again at the next start
-    writeFileSync(file, locked, { mode: 0o600 });
+    // Written beside and then renamed, so ending the app here never leaves half a key.
+    writeFileSync(`${file}.tmp`, locked, { mode: 0o600, flush: true });
+    renameSync(`${file}.tmp`, file);
     return key;
   } catch {
     return null; // for example the keychain was locked or reset: say so, do not pretend
@@ -84,7 +89,8 @@ async function startServer() {
       DONEONCE_DATA: join(app.getPath("userData"), "data"),
       DONEONCE_TOKEN: token(),
       DONEONCE_STRICT: "1",
-      ...(key ? { DONEONCE_KEY: key } : { DONEONCE_KEY_STATE: "unavailable" }),
+      // "unreadable": a key was saved and cannot be read now. Settings then says how to recover.
+      ...(key ? { DONEONCE_KEY: key } : { DONEONCE_KEY_STATE: existsSync(keyFile()) ? "unreadable" : "unavailable" }),
       NEXT_TELEMETRY_DISABLED: "1",
     },
   });

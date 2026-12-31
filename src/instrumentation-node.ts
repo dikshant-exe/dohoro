@@ -32,6 +32,9 @@ export async function start() {
       if (e.data === "shutdown") void shutdown().catch((err) => logError("shutdown", err)).finally(() => process.exit(0));
     });
   }
+  if (process.env.DONEONCE_KEY_STATE === "unreadable") {
+    logError("vault", "The saved encryption key could not be read. It was left as it is; see Settings or TROUBLESHOOTING.md.");
+  }
   // A crash can leave the browser's plain sign-in folder behind. Lock it again now.
   const { lockProfile } = await import("@/lib/profile-vault");
   lockProfile(dataDir("browser-profile"));

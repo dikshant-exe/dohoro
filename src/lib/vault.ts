@@ -17,9 +17,15 @@ function key(): Buffer | null {
   return k.length === 32 ? k : null;
 }
 
+const UNREADABLE =
+  "Dohoro cannot read its saved encryption key, so your saved passwords, keys and website sign-ins cannot be unlocked, and anything you save now is not encrypted. Nothing has been deleted. Restart your computer and open Dohoro again. If this message stays: use Help, Open data folder, quit Dohoro, rename the file vault.key to vault.key.old, open Dohoro, enter your email password and AI key again, then use Sign out of all websites and sign in again.";
+
 /** "protected" = encrypted with the OS-backed key. Otherwise says why not. */
 export function vaultState(): { protected: boolean; reason: string } {
   if (key()) return { protected: true, reason: "" };
+  if (process.env.DONEONCE_KEY_STATE === "unreadable") {
+    return { protected: false, reason: UNREADABLE };
+  }
   if (process.env.DONEONCE_KEY_STATE === "unavailable") {
     return { protected: false, reason: "Your operating system has no secure password store available, so passwords are kept in a private file, not encrypted." };
   }

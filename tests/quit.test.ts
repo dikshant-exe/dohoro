@@ -200,6 +200,53 @@ describe("quitting when the browser is slow to let go", () => {
   });
 });
 
+describe("an encrypted copy that cannot be opened", () => {
+  // A plain folder without the mark is normally thrown away in favour of the encrypted copy.
+  async function leftover(bytes: Buffer) {
+    const dir = profile();
+    rmSync(join(dir, ".dohoro-unlocked"));
+    writeFileSync(`${dir}.enc`, bytes);
+    return dir;
+  }
+  const untouched = (dir: string, bytes: Buffer) => {
+    for (const [name, text] of Object.entries(FILES)) assert.equal(readFileSync(join(dir, name), "utf8"), text, name);
+    assert.deepEqual(readFileSync(`${dir}.enc`), bytes);
+  };
+
+  it("never costs the plain folder when locking", async () => {
+    const { lockProfile } = await import("../src/lib/profile-vault");
+    const damaged = Buffer.from("not an encrypted copy, or one made with a lost key");
+    const dir = await leftover(damaged);
+    assert.equal(lockProfile(dir), "failed");
+    untouched(dir, damaged);
+  });
+
+  it("never costs the plain folder when opening", async () => {
+    const { unlockProfile } = await import("../src/lib/profile-vault");
+    const damaged = Buffer.from("not an encrypted copy, or one made with a lost key");
+    const dir = await leftover(damaged);
+    assert.equal(unlockProfile(dir), false);
+    untouched(dir, damaged);
+  });
+});
+
+describe("a saved key that cannot be read", () => {
+  it("says so, and how to recover without deleting anything", async () => {
+    const { vaultState } = await import("../src/lib/vault");
+    const key = process.env.DONEONCE_KEY!;
+    delete process.env.DONEONCE_KEY;
+    process.env.DONEONCE_KEY_STATE = "unreadable";
+    try {
+      const state = vaultState();
+      assert.equal(state.protected, false);
+      assert.match(state.reason, /cannot read its saved encryption key[\s\S]*Nothing has been deleted[\s\S]*vault\.key\.old/);
+    } finally {
+      process.env.DONEONCE_KEY = key;
+      delete process.env.DONEONCE_KEY_STATE;
+    }
+  });
+});
+
 // Last on purpose: every failure above has written to the log by now.
 describe("what the sign-in messages say", () => {
   it("never include the key or what is in the files", () => {
