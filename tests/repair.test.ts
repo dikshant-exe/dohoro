@@ -11,6 +11,9 @@ const api = async (path: string, body?: unknown) => {
     method: body ? "POST" : "GET",
     headers: { "content-type": "application/json", authorization: "Bearer test-token" },
     body: body ? JSON.stringify(body) : undefined,
+  }).catch((err: Error & { cause?: unknown }) => {
+    // "fetch failed" alone says nothing about why.
+    throw new Error(`${body ? "POST" : "GET"} ${path}: ${err.message}: ${String(err.cause)}`, { cause: err });
   });
   return { status: res.status, json: (await res.json().catch(() => ({}))) as any };
 };

@@ -27,9 +27,12 @@ for (const file of only ?? all) {
     continue;
   }
   const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", "3100", "-H", "127.0.0.1"], {
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, ...env },
   });
+  // Kept, and shown only if the tests fail: a dropped connection cannot be explained without it.
+  let said = "";
+  for (const stream of [server.stdout, server.stderr]) stream.on("data", (d) => (said = (said + d).slice(-6000)));
   try {
     for (let i = 0; ; i++) {
       if (await fetch("http://127.0.0.1:3100/api/health").then((r) => r.ok, () => false)) break;
@@ -37,8 +40,14 @@ for (const file of only ?? all) {
       await new Promise((r) => setTimeout(r, 200));
     }
     run(`npx tsx --test --test-concurrency=1 tests/${file}.test.ts`, env);
+  } catch (err) {
+    // Let what the server wrote while the tests were running arrive first.
+    await new Promise((r) => setTimeout(r, 500));
+    console.error(`--- the test server (${server.exitCode === null ? "still running" : `ended with ${server.exitCode}`}) said:\n${said}`);
+    throw err;
   } finally {
+    const over = server.exitCode !== null || server.signalCode ? Promise.resolve() : new Promise((r) => server.once("exit", r));
     server.kill();
-    await new Promise((r) => server.once("exit", r));
+    await over;
   }
 }

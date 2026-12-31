@@ -1,0 +1,72 @@
+# Repeats two tests that each failed once on Windows, keeping what is needed to explain a failure.
+name: Flaky test search
+on:
+  push:
+    branches: [release/dohoro-v1]
+    paths: [.github/workflows/flakes.yml]
+  workflow_dispatch:
+jobs:
+  lifecycle-crash:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2, 3, 4] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Keep a dump of any crash
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpFolder -Value 'C:\dumps' -PropertyType ExpandString -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpType -Value 1 -PropertyType DWord -Force | Out-Null
+      - name: Run the file 80 times
+        shell: bash
+        run: |
+          crashed=0
+          for i in $(seq 1 80); do
+            if ! npx tsx --test tests/lifecycle.test.ts > out.log 2>&1; then
+              crashed=$((crashed+1)); echo "--- run $i failed"; grep -E "not ok|exitCode|error:|# (pass|fail)" out.log
+            fi
+          done
+          echo "$crashed of 80 runs failed"
+          [ "$crashed" = 0 ]
+        timeout-minutes: 45
+      - name: Read the dumps
+        if: always()
+        run: |
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          $dumps = Get-ChildItem C:\dumps -Filter *.dmp -ErrorAction SilentlyContinue
+          Write-Host "$(@($dumps).Count) dump(s)"
+          foreach ($d in $dumps | Select-Object -First 3) {
+            Write-Host "=== $($d.Name)"
+            if (Test-Path $cdb) { & $cdb -z $d.FullName -y 'srv*C:\symbols*https://msdl.microsoft.com/download/symbols' -c '.ecxr; k 40; lm; q' }
+          }
+  repair-fetch:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix: { browser: [msedge, chromium] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install chromium
+      - name: Run the file 20 times
+        shell: bash
+        env:
+          DONEONCE_TEST_BROWSER: ${{ matrix.browser }}
+          DONEONCE_TEST_FILES: repair
+        run: |
+          failed=0
+          for i in $(seq 1 20); do
+            if ! node scripts/test-all.mjs > out.log 2>&1; then
+              failed=$((failed+1)); echo "--- run $i failed"; grep -A60 -E "^ *not ok|the test server" out.log | head -150
+            fi
+          done
+          echo "$failed of 20 runs failed"
+          [ "$failed" = 0 ]
+        timeout-minutes: 80
