@@ -136,7 +136,7 @@ async function signIn(value) {
 }
 
 /** Uses the old version the way a person would, and leaves a saved key, a sign-in, a workflow and a stop list. */
-async function useOldVersion() {
+async function setUpOldVersion() {
   await clean();
   await install(OLD);
   await start();
@@ -157,7 +157,7 @@ async function useOldVersion() {
 }
 
 console.log("--- A. a healthy installation");
-let before = await useOldVersion();
+let before = await setUpOldVersion();
 await install(NEW);
 await start();
 assert.equal((await storage()).protected, true);
@@ -201,7 +201,7 @@ await quit();
 done("recovered by renaming vault.key: protected again, the readable AI key is now locked");
 
 console.log("--- C. locked data whose key has gone");
-before = await useOldVersion();
+before = await setUpOldVersion();
 const stateFile = readFileSync(localState, "utf8");
 const without = JSON.parse(stateFile);
 delete without.os_crypt.encrypted_key;
