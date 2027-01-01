@@ -3,7 +3,7 @@ name: Hotfix 0.8.7 checks
 on:
   push:
     branches: [release/dohoro-v1]
-    paths: [.github/workflows/hotfix-087.yml]
+    paths: [.github/workflows/hotfix-087.yml, scripts/upgrade-check.mjs]
   workflow_dispatch:
 
 permissions:

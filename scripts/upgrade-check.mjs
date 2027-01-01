@@ -176,10 +176,7 @@ async function setUpOldVersion() {
   if (process.env.HEALTHY_ONLY) {
     await api("/api/settings", { smtp });
     assert.equal(await mailWorks(), MAIL);
-    const { spec } = await api(`/api/workflows/${workflow}`);
-    spec.provenance.reviewedAt = new Date().toISOString();
-    const res = await fetch(`${BASE}/api/workflows/${workflow}`, { method: "PATCH", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ spec }) });
-    assert.ok(res.ok, `review: ${res.status} ${await res.text()}`);
+    const { spec } = await api(`/api/workflows/${workflow}/actions`, { action: "confirm-review" });
     const input = Object.fromEntries(spec.inputs.map((i) => [i.id, i.example]));
     await api("/api/runs", { workflowId: workflow, mode: "single", input, start: false });
     extra = { history: await history(), password: JSON.parse(readFileSync(join(data, "settings.json"), "utf8")).smtp.password };
