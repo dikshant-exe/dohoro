@@ -251,6 +251,7 @@ Linux:                 ls -d ~/.config/dohoro/data/browser-profile*
 3. Copy the data folder (**Help, Open data folder**) somewhere safe.
 4. Install this build over it. Open it.
 5. Compare the numbers. Approve one draft and press **Deliver (simulation)**.
+6. Windows and macOS: before step 3, save a throwaway AI key in Settings. After step 4, Settings must still show it as saved, with no password store warning.
 
 **Expected:** same numbers, the draft is delivered to the sample mailbox. **Fail if** anything is missing, the app does not open, or a second copy with empty data appears.
 

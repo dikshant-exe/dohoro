@@ -193,7 +193,8 @@ passwords and sign-ins unencrypted, with nothing in the log. It was not a fault 
 - A failing CI run on `b7020d4` showed the same missing encrypted copy, with the app reporting no password store.
 - The first run that failed (`97084e1`) did not record that report. That it had the same cause is an inference
   from the identical symptom and steps.
-- 0.8.6 has the same key code. The loss was not tried with its installer.
+- **Confirmed in the published 0.8.6** (2026-12-31): its released installer, on a Windows runner, lost the key after a
+  forced close just after the first launch and then reported no secure password store.
 
 A computer where this already happened stays unprotected until `vault.key` is removed (`TROUBLESHOOTING.md`).
 The first launch on Windows can now take about ten seconds longer. If Electron's key is still not on disk after
@@ -221,6 +222,20 @@ The public 0.8.6 Apple chip download was inspected too: its app has no sealed si
 missing), as the failing build did.
 
 Request checks were read again (loopback Host, same-origin writes, token or session on every route except health, agent keys limited to `/api/mcp` and to their own runs). No new way past them was found. This was not a penetration test.
+
+## Key persistence and upgrade from 0.8.6 (2026-12-31)
+
+Everything here ran on GitHub Windows runners. No real computer was used.
+
+| Check | Result |
+|---|---|
+| Released 0.8.6, then this build over it: same `vault.key`, saved AI key, sign-in cookie, workflow and stop list | all usable |
+| 0.8.6 with a lost key, then upgraded | stays unprotected and says why; nothing is replaced; renaming `vault.key` restores protection, and the old locked values are gone |
+| Electron's key removed after data was locked | browser refused, locked values left unchanged; putting the key back opens everything |
+| First launch ended by force at 8 different moments | 8 of 8 kept the key |
+
+Also changed: a key that cannot be read is never replaced; `vault.key` and the sealed sign-ins are flushed to disk; a
+plain sign-in folder is removed only after its sealed copy has been opened successfully.
 
 ## Open items
 

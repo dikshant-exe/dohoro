@@ -1,9 +1,6 @@
-# Repeats two tests that each failed once on Windows, keeping what is needed to explain a failure.
+# Run by hand: repeats the lifecycle test under a debugger to catch the Windows crash at process exit.
 name: Flaky test search
 on:
-  push:
-    branches: [release/dohoro-v1]
-    paths: [.github/workflows/flakes.yml]
   workflow_dispatch:
 jobs:
   lifecycle-crash:

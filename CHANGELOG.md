@@ -12,6 +12,7 @@ The full list for every version is in [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES
 - Windows: force-closing just after the first launch no longer loses the encryption key.
 - Windows: quitting no longer loses or skips sign-in files another program is holding; quitting may take up to 45 seconds.
 - A damaged database is named and left untouched.
+- A saved encryption key that cannot be read is never replaced, and Settings explains how to recover.
 - Altered backups: database rebuilt from the app's own layout, unreadable values refused; lower backup memory use.
 - The automation browser no longer inherits the vault key or access token; Mac signing is no longer switched off when a certificate is provided.
 - Fixes for reopening during shutdown, approvals changed mid-send, parallel imports and MCP run preparation.

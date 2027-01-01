@@ -3,9 +3,11 @@
 This lists everything that stops Dohoro from being called 1.0.0, why, and the exact action that clears it. Nothing here is hidden or downgraded. "Engineering" means code I can change; "External" means it needs your account, hardware, money or decision.
 
 ## Engineering blockers
-**Fixed: Windows could lose the encryption key** if force-closed soon after its first launch (`SECURITY_AUDIT.md`). Shown fixed on CI runners only, not on a real computer. **The public 0.8.6 has the same code**: its users are exposed until a fixed version is released, which is your decision.
+**Fixed: Windows could lose the encryption key** if force-closed soon after its first launch (`SECURITY_AUDIT.md`). Shown fixed on CI runners only, not on a real computer. **The public 0.8.6 loses the key this way** (reproduced with its released installer on a Windows runner): its users are exposed until a fixed version is released, which is your decision. `hotfix/` holds a key-loss-only patch for 0.8.6, built and tried in CI. It does not repair computers where the key is already gone and has none of the other fixes.
 
-**Two Windows test crashes of unknown cause.** On 2026-12-30, on commit `a8ca021`, the `lifecycle` test process ended with a Windows access violation (exit code 3221225477) in the pull request run; the push run of the same commit passed. On `dab3fc8` one `repair` test failed with `fetch failed` in the push run with Edge and passed in the pull request run. Neither was reproduced or investigated to a cause.
+**Windows: the database library can crash while a process is ending.** The `lifecycle` test ended with an access violation (exit 3221225477) after all its tests passed: once in CI on `a8ca021`, then 3 times in 320 repeats, and once in 106 under a debugger. The debugger shows an invalid read inside `@libsql/win32-x64-msvc` (0.5.29, the newest release) while Node frees its environment. Upstream has an open report, [libsql-js#231](https://github.com/tursodatabase/libsql-js/issues/231), with no fix. The fault inside the library is not identified. Not seen in the installed app, and not tested there. The choices are to accept it or to change database library, which is a large change.
+
+**One unexplained test failure.** On `dab3fc8` one `repair` test failed with `fetch failed` in the push run with Edge and passed in the pull request run. It did not recur in 40 runs, so the cause is unknown. The test output now records the underlying error and the server log.
 
 No other critical or high ones are known. Open lower-severity items are listed in `SECURITY_AUDIT.md` ("Still open, with reasons" and "Open items") and `ULTIMATE_PRODUCT_AUDIT.md`.
 

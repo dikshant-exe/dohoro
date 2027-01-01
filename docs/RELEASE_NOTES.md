@@ -62,6 +62,19 @@
 - Repository renamed to `dohoro`; links and site metadata updated; `robots.txt` added.
 - Still unsigned and not tested against real mail or AI providers, real websites, or an end-user MCP client such as a desktop assistant.
 
+### Upgrading from 0.8.6
+
+Quit Dohoro, copy the data folder (**Help, Open data folder**) somewhere safe, then install over the old version. On CI runners a healthy Windows installation kept its key, saved AI key, sign-in, workflow and stop list. Upgrading while Dohoro is running was not tried.
+
+If Settings says no secure password store, or that the saved key cannot be read, upgrading alone does not repair it: follow [Troubleshooting](TROUBLESHOOTING.md). Saved passwords and sign-ins locked with a lost key cannot be recovered.
+
+### Known limitations
+
+- Tested only on CI runners, never on a real computer.
+- The database and backups are not encrypted. Backups hold no passwords, AI key or sign-ins.
+- Sign-ins are ordinary files while the Dohoro browser is open, and until the next start after a crash or if files are still held about 30 seconds after quitting begins.
+- The database library can crash on Windows as a process ends (see [Release blockers](RELEASE_BLOCKERS.md)).
+
 ## New in 0.8.6
 
 - Documentation only: a launch checklist of the steps only the owner can do, and an up-to-date feature checklist. It also records that the legal pages still have no contact method, which the owner must add.
