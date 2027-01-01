@@ -25,6 +25,9 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # Two test files serve a second site on 127.0.0.2, which macOS does not have until it is added.
+      - if: runner.os == 'macOS'
+        run: sudo ifconfig lo0 alias 127.0.0.2 up
       - run: npm run test:all
 
   audit:
@@ -172,6 +175,9 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # Two test files serve a second site on 127.0.0.2, which macOS does not have until it is added.
+      - if: runner.os == 'macOS'
+        run: sudo ifconfig lo0 alias 127.0.0.2 up
       - name: Run every test file
         shell: bash
         run: |
