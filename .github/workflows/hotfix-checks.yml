@@ -155,3 +155,36 @@ jobs:
           Write-Host "RESULT: $crashed crash(es), $other other failure(s) in $i runs"
           if ($crashed -or $other -or $i -eq 0) { exit 1 }
         timeout-minutes: 45
+
+  # The suite stops at the first failing file. This runs every file, on the released
+  # 0.8.6 and on this branch, so failures can be compared. A failure still fails the job.
+  every-file:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, macos-15-intel]
+        code: [v0.8.6, hotfix]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ matrix.code == 'hotfix' && github.sha || matrix.code }}" }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run every test file
+        shell: bash
+        run: |
+          cat > keep-going.cjs <<'JS'
+          const fs = require("fs");
+          let s = fs.readFileSync("scripts/test-all.mjs", "utf8");
+          const first = 'run("npm run typecheck && npm run lint && npm test && npm run build");';
+          const each = "run(`npx tsx --test --test-concurrency=1 tests/${file}.test.ts`, env);";
+          if (!s.includes(first) || !s.includes(each)) throw new Error("test-all.mjs changed");
+          s = s.replace(first, 'const failed = [];\nfor (const c of ["npm run typecheck", "npm run lint", "npm test", "npm run build"]) try { run(c); } catch { failed.push(c); }');
+          s = s.replace(each, "try { " + each + " } catch { failed.push(file); }");
+          s += '\nconsole.log("FAILED:", failed.join(", ") || "none");\nprocess.exit(failed.length ? 1 : 0);\n';
+          fs.writeFileSync("scripts/keep-going.mjs", s);
+          JS
+          node keep-going.cjs && node scripts/keep-going.mjs
+        timeout-minutes: 30
