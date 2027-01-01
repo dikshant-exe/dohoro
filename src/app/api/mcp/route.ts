@@ -233,7 +233,7 @@ export async function POST(req: Request) {
 
   try {
     if (rpc.method === "initialize") {
-      return respond({ protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "doneonce", version: "0.8.6" } });
+      return respond({ protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "doneonce", version: "0.8.7" } });
     }
     if (rpc.method === "notifications/initialized") return respond({});
     if (rpc.method === "tools/list") return respond({ tools: TOOLS.filter((t) => allowed(t.name, agent)) });
