@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSyn
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { SMTPServer } from "smtp-server";
 
 const [OLD, NEW] = process.argv.slice(2);
 assert.equal(process.platform, "win32", "Windows only");
@@ -43,6 +44,27 @@ const ai = createServer((req, res) => {
   res.end(JSON.stringify({ choices: [{ message: { content: '{"subject":"a","body":"b"}' } }] }));
 });
 await new Promise((r) => ai.listen(9455, "127.0.0.1", r));
+
+// A stand-in mail server: signing in to it shows that the saved mail password still unlocks.
+const MAIL = "made-up-mail-password-51c7";
+let mailLogin = "";
+const mail = new SMTPServer({
+  authOptional: false,
+  allowInsecureAuth: true,
+  disabledCommands: ["STARTTLS"],
+  onAuth: (auth, _session, cb) => {
+    mailLogin = auth.password;
+    return auth.password === MAIL ? cb(null, { user: auth.username }) : cb(new Error("bad login"));
+  },
+});
+await new Promise((r) => mail.listen(2525, "127.0.0.1", r));
+const mailWorks = async () => {
+  mailLogin = "";
+  await api("/api/settings", { action: "test-email" });
+  return mailLogin;
+};
+const smtp = { host: "127.0.0.1", port: 2525, secure: false, user: "me@example.com", password: MAIL, fromName: "", fromAddress: "me@example.com" };
+const history = async () => ({ runs: (await api("/api/runs")).runs, workflow: (await api("/api/workflows")).workflows.map((w) => [w.id, w.name, w.currentVersion]) });
 
 const installed = () => {
   if (!existsSync(programs)) return;
@@ -150,10 +172,24 @@ async function setUpOldVersion() {
   await saveKey();
   assert.equal(await keySent(), `Bearer ${KEY}`);
   assert.equal(await signIn("from-the-old-version"), "from-the-old-version");
+  let extra;
+  if (process.env.HEALTHY_ONLY) {
+    await api("/api/settings", { smtp });
+    assert.equal(await mailWorks(), MAIL);
+    const { spec } = await api(`/api/workflows/${workflow}`);
+    spec.provenance.reviewedAt = new Date().toISOString();
+    const res = await fetch(`${BASE}/api/workflows/${workflow}`, { method: "PATCH", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ spec }) });
+    assert.ok(res.ok, `review: ${res.status} ${await res.text()}`);
+    const input = Object.fromEntries(spec.inputs.map((i) => [i.id, i.example]));
+    await api("/api/runs", { workflowId: workflow, mode: "single", input, start: false });
+    extra = { history: await history(), password: JSON.parse(readFileSync(join(data, "settings.json"), "utf8")).smtp.password };
+    assert.equal(extra.history.runs.length, 1);
+    assert.match(extra.password, /^enc:v1:/);
+  }
   await quit();
   assert.ok(existsSync(sealed));
   assert.match(storedKey(), /^enc:v1:/);
-  return { workflow, vault: readFileSync(vaultKey), key: storedKey() };
+  return { workflow, vault: readFileSync(vaultKey), key: storedKey(), extra };
 }
 
 console.log("--- A. a healthy installation");
@@ -167,12 +203,19 @@ assert.equal(await keySent(), `Bearer ${KEY}`);
 assert.deepEqual((await api("/api/workflows")).workflows.map((w) => w.id), [before.workflow]);
 assert.deepEqual((await api("/api/settings")).doNotEmail, ["stop@example.com"]);
 assert.equal(await signIn(), "from-the-old-version");
+if (before.extra) {
+  assert.deepEqual(await history(), before.extra.history, "runs or workflow changed");
+  assert.equal(JSON.parse(readFileSync(join(data, "settings.json"), "utf8")).smtp.password, before.extra.password);
+  assert.equal(await mailWorks(), MAIL);
+  done("upgraded: mail password and run history unchanged");
+}
 await quit();
 done("upgraded: same key, saved AI key, sign-in, workflow and stop list all usable");
 
 // For a build that only stops keys being lost, and so has none of the newer messages checked below.
 if (process.env.HEALTHY_ONLY) {
   ai.close();
+  mail.close();
   process.exit(0);
 }
 
@@ -244,3 +287,4 @@ assert.deepEqual((await api("/api/workflows")).workflows.map((w) => w.id), [befo
 await quit();
 done("recovery steps for a key that is gone for good: work, and keep the workflow");
 ai.close();
+mail.close();

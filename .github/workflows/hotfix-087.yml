@@ -1,0 +1,110 @@
+# Checks the hotfix/0.8.7-key-loss branch at one exact commit. Publishes and uploads nothing.
+name: Hotfix 0.8.7 checks
+on:
+  push:
+    branches: [release/dohoro-v1]
+    paths: [.github/workflows/hotfix-087.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HOTFIX: 4d17e9a60afb1835341ed948e64d8cae88df318e
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ env.HOTFIX }}" }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:all
+
+  # The same build and start check the release workflow does, with nothing published.
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, macos-15-intel, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ env.HOTFIX }}" }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run desktop:dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Start the packaged app
+        shell: bash
+        env:
+          DONEONCE_SMOKE: "1"
+        run: |
+          case "$RUNNER_OS" in
+            Windows) out=$(timeout 120 release/win-unpacked/Dohoro.exe 2>&1 | cat) ;;
+            macOS) out=$(release/mac*/Dohoro.app/Contents/MacOS/Dohoro 2>&1) ;;
+            Linux) sudo apt-get install -y xvfb >/dev/null; out=$(timeout 120 xvfb-run -a release/linux-unpacked/dohoro --no-sandbox 2>&1) ;;
+          esac
+          echo "$out"
+          grep -q "SMOKE Home" <<< "$out"
+      - name: Report the Mac signature (information only)
+        if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict --verbose=2 release/mac*/Dohoro.app 2>&1 || echo "MAC SIGNATURE DOES NOT VERIFY"
+
+  windows-install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ env.HOTFIX }}", path: hotfix }
+      - uses: actions/checkout@v7
+        with: { path: tools }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Build the hotfix installer
+        working-directory: hotfix
+        shell: bash
+        run: npm ci && npm run desktop:prepare && npx electron-builder --publish never --win nsis
+      - run: npm ci
+        working-directory: tools
+      - name: Download the released installer and check it
+        working-directory: tools
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.8.6 --dir published --pattern Dohoro-Setup-0.8.6.exe --pattern SHA256SUMS.txt
+          cd published && grep 'Dohoro-Setup-0.8.6.exe' SHA256SUMS.txt | sha256sum --check
+      - name: Control - clean install of the released 0.8.6 must lose the key
+        working-directory: tools
+        shell: bash
+        run: |
+          ./published/Dohoro-Setup-0.8.6.exe //S
+          exe="$LOCALAPPDATA/Programs/dohoro/Dohoro.exe"
+          for i in $(seq 60); do [ -f "$exe" ] && break; sleep 2; done; sleep 5
+          node scripts/first-launch-kill.mjs "$exe" | tee control.log || true
+          grep -q "protected at next start: false" control.log
+          "$LOCALAPPDATA/Programs/dohoro/Uninstall Dohoro.exe" //S
+          for i in $(seq 60); do [ -f "$exe" ] || break; sleep 2; done; sleep 5
+        timeout-minutes: 10
+      - name: Clean install of 0.8.7, first launches force-closed
+        working-directory: tools
+        shell: bash
+        run: |
+          "$(ls ../hotfix/release/Dohoro-Setup-*.exe)" //S
+          exe="$LOCALAPPDATA/Programs/dohoro/Dohoro.exe"
+          for i in $(seq 60); do [ -f "$exe" ] && break; sleep 2; done; sleep 5
+          powershell -NoProfile -Command "(Get-Item \"$env:LOCALAPPDATA\\Programs\\dohoro\\Dohoro.exe\").VersionInfo.ProductVersion"
+          node scripts/first-launch-kill.mjs "$exe"
+        timeout-minutes: 10
+      - name: Healthy 0.8.6 upgraded to 0.8.7
+        working-directory: tools
+        shell: bash
+        env:
+          HEALTHY_ONLY: "1"
+        run: node scripts/upgrade-check.mjs published/Dohoro-Setup-0.8.6.exe "$(ls ../hotfix/release/Dohoro-Setup-*.exe)"
+        timeout-minutes: 15
