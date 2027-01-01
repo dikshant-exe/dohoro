@@ -211,6 +211,32 @@ done("upgraded: same key, saved AI key, sign-in, workflow and stop list all usab
 
 // For a build that only stops keys being lost, and so has none of the newer messages checked below.
 if (process.env.HEALTHY_ONLY) {
+  console.log("--- B. an installation that had already lost its key, upgraded to the hotfix");
+  await clean();
+  await install(OLD);
+  await start();
+  await forceQuit();
+  await start();
+  assert.equal((await storage()).protected, false, "the released version did not lose its key");
+  await api("/api/accept", { agree: true });
+  await saveKey();
+  await quit();
+  const broken = readFileSync(vaultKey);
+  await install(NEW);
+  await start();
+  assert.equal((await storage()).protected, false);
+  assert.deepEqual(readFileSync(vaultKey), broken, "an unreadable key was replaced");
+  assert.equal(await keySent(), `Bearer ${KEY}`);
+  await quit();
+  done("upgrading alone does not repair it, and nothing was replaced");
+  renameSync(vaultKey, `${vaultKey}.old`);
+  await start();
+  assert.equal((await storage()).protected, true);
+  assert.equal(await keySent(), `Bearer ${KEY}`);
+  assert.match(storedKey(), /^enc:v1:/);
+  assert.equal(await signIn("after-recovery"), "after-recovery");
+  await quit();
+  done("renaming vault.key repairs it: protected again, and a sign-in is kept");
   ai.close();
   mail.close();
   process.exit(0);
