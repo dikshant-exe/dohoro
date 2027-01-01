@@ -2,12 +2,15 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { call } from "@/lib/client";
-import { Panel, PanelHead, StatusChip, Btn, inputCls } from "@/components/ui";
+import { Panel, StatusChip, Btn, Field, Notice, PageHeader, Empty, inputCls } from "@/components/ui";
+import Icon from "@/components/Icon";
 
 interface Review {
   id: string;
   runId: string;
+  runStatus: string | null;
   batchItemId: string | null;
   kind: string;
   title: string;
@@ -17,9 +20,9 @@ interface Review {
     subject?: string;
     body?: string;
     attachments?: { id: string; label: string }[];
-    mailboxId?: string;
     uncertain?: boolean;
-    simulation?: boolean;
+    deliveredAt?: string;
+    sentAt?: string;
   };
   contentHash: string;
   approvedHash: string | null;
@@ -28,21 +31,45 @@ interface Review {
   createdAt: string;
 }
 
+type Group = "waiting" | "ready" | "done";
+const isAction = (r: Review) => r.kind === "structured-change";
+const approvedNow = (r: Review) => r.status === "approved" && r.approvedHash === r.contentHash;
+
+/** Where an item stands, so the list never hides something that still needs you. */
+function groupOf(r: Review): Group {
+  if (r.payload.sentAt || r.payload.deliveredAt || r.status === "rejected" || r.runStatus === "cancelled") return "done";
+  if (r.status === "approved") return isAction(r) ? "done" : "ready";
+  return "waiting";
+}
+const chipOf = (r: Review) => (r.payload.sentAt ? "email-sent" : r.payload.deliveredAt ? "sent" : r.runStatus === "cancelled" ? "cancelled" : r.status);
+
+function Fact({ term, children }: { term: string; children: React.ReactNode }) {
+  return (
+    <div className="grid gap-1 px-5 py-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
+      <dt className="text-[0.8125rem] font-medium text-[var(--ink-soft)]">{term}</dt>
+      <dd className="min-w-0 break-words text-sm">{children}</dd>
+    </div>
+  );
+}
+
 function Inbox() {
   const params = useSearchParams();
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviews, setReviews] = useState<Review[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(params.get("item"));
   const [draft, setDraft] = useState<{ subject: string; body: string } | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadFailed, setLoadFailed] = useState("");
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/inbox").catch(() => null);
-    const data = await res?.json().catch(() => null);
-    if (res?.ok && data) {
-      setReviews(data.reviews ?? []);
-      setSelectedId((cur) => cur ?? data.reviews?.[0]?.id ?? null);
+    try {
+      const list = (await call<{ reviews?: Review[] }>("/api/inbox")).reviews ?? [];
+      setReviews(list);
+      setLoadFailed("");
+      setSelectedId((cur) => cur ?? list.find((r) => groupOf(r) === "waiting")?.id ?? list[0]?.id ?? null);
+    } catch (e) {
+      setLoadFailed((e as Error).message);
     }
   }, []);
 
@@ -55,242 +82,210 @@ function Inbox() {
     };
   }, [load]);
 
-  const selected = reviews.find((r) => r.id === selectedId) ?? null;
+  const selected = reviews?.find((r) => r.id === selectedId) ?? null;
 
+  // Reset the editor and messages only when a different item or new content is shown.
   useEffect(() => {
-    // Reset the editor only when a different item or new content is shown.
     const t = setTimeout(() => {
       if (selected) setDraft({ subject: selected.payload.subject ?? "", body: selected.payload.body ?? "" });
-      setMessage("");
-      setError("");
     }, 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id, selected?.contentHash]);
 
-  const decide = async (action: "approve" | "reject" | "edit", payload?: { subject: string; body: string }) => {
-    if (!selected) return;
+  const pick = (id: string) => {
+    setSelectedId(id);
+    setMessage("");
+    setError("");
+  };
+
+  const act = async (work: () => Promise<string>) => {
     setBusy(true);
     setError("");
+    setMessage("");
     try {
-      const res = await fetch(`/api/inbox/${selected.id}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action, payload }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Action failed");
-      setMessage(
-        action === "approve"
-          ? "Approved. This approval is bound to the exact recipient, subject, body and attachments you reviewed."
-          : action === "reject"
-            ? "Rejected. The draft stays in the simulated mailbox as a draft and will not be delivered."
-            : "Edited. Any previous approval is now invalid — review the new content before approving.",
-      );
-      await load();
+      setMessage(await work());
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      await load();
       setBusy(false);
     }
   };
 
-  const deliver = async () => {
-    if (!selected) return;
-    setBusy(true);
-    setError("");
-    try {
-      const res = await fetch(`/api/inbox/${selected.id}/deliver`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Delivery failed");
-      setMessage(`Delivered into the simulated mailbox for ${data.deliveredTo}. No real email was sent.`);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const decide = (action: "approve" | "reject" | "edit") =>
+    act(async () => {
+      await call(`/api/inbox/${selected!.id}`, { action, payload: action === "edit" ? draft : undefined });
+      if (action === "approve") return isAction(selected!) ? "Approved. The run is carrying on with exactly this action." : "Approved. This approval is bound to the exact recipient, subject, body and attachments you reviewed.";
+      if (action === "reject") return "Rejected. Nothing will be sent.";
+      return "Edited. Any previous approval is now invalid — review the new content before approving.";
+    });
 
-  const sendReal = async () => {
+  const deliver = () =>
+    act(async () => {
+      const r = await call<{ deliveredTo: string }>(`/api/inbox/${selected!.id}/deliver`, {});
+      return `Delivered into the simulated mailbox for ${r.deliveredTo}. No real email was sent.`;
+    });
+
+  const sendReal = () => {
     if (!selected || !window.confirm(`Send a real email to ${selected.recipient} now?`)) return;
-    setBusy(true);
-    setError("");
-    try {
+    void act(async () => {
       await call(`/api/inbox/${selected.id}/send`, {});
-      setMessage(`Sent to ${selected.recipient}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
+      return `Sent to ${selected.recipient}.`;
+    });
   };
 
-  const pending = reviews.filter((r) => r.status === "pending" || r.status === "invalidated");
-  const others = reviews.filter((r) => !pending.includes(r));
-  const approvalValid = !!selected && selected.status === "approved" && selected.approvedHash === selected.contentHash;
-  const edited = !!selected && !!draft && (draft.subject !== (selected.payload.subject ?? "") || draft.body !== (selected.payload.body ?? ""));
+  const groups: { key: Group; title: string; empty?: string }[] = [
+    { key: "waiting", title: "Waiting for you", empty: "Nothing waiting for review." },
+    { key: "ready", title: "Approved, not sent yet" },
+    { key: "done", title: "Decided" },
+  ];
+  const waiting = reviews?.filter((r) => groupOf(r) === "waiting").length ?? 0;
+  const edited = !!selected && !!draft && !isAction(selected) && (draft.subject !== (selected.payload.subject ?? "") || draft.body !== (selected.payload.body ?? ""));
+  const closed = !!selected && (selected.runStatus === "cancelled" || !!selected.payload.sentAt || (isAction(selected) && selected.status !== "pending"));
+  const attachments = selected?.payload.attachments?.map((a) => a.label).join(", ");
 
   return (
-    <main className="space-y-6 pt-6">
-      <div>
-        <h1 className="text-2xl font-semibold">To review</h1>
-        <p className="mt-1 text-sm text-[var(--ink-soft)]">Nothing is sent or saved until you approve it. If you change something, approve it again.</p>
-      </div>
+    <main className="space-y-6 pt-7">
+      <PageHeader title="To review" lead="Nothing is sent or saved until you approve it. If you change something, approve it again." />
 
-      <div className="grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
+      {reviews && reviews.length === 0 ? (
         <Panel>
-          <PanelHead title={`Waiting for you (${pending.length})`} note={pending.length === 0 ? "Inbox clear" : undefined} />
-          <ul className="divide-y divide-[var(--line)]">
-            {pending.length === 0 && <li className="px-5 py-6 text-sm text-[var(--ink-soft)]">Nothing waiting for review.</li>}
-            {pending.map((r) => (
-              <li key={r.id}>
-                <button
-                  onClick={() => setSelectedId(r.id)}
-                  className={`w-full px-5 py-3.5 text-left transition ${selectedId === r.id ? "bg-[var(--accent-soft)]" : "hover:bg-stone-50"}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <StatusChip status={r.status} />
-                    <span className="text-[10px] text-[var(--ink-soft)]">{r.kind}</span>
-                  </div>
-                  <p className="mt-1.5 truncate text-sm font-medium">{r.title}</p>
-                  <p className="truncate text-xs text-[var(--ink-soft)]">{r.payload.subject}</p>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {others.length > 0 && (
-            <>
-              <div className="border-t border-[var(--line)] px-5 py-2 text-[11px] font-medium text-[var(--ink-soft)]">
-                Decided
-              </div>
-              <ul className="max-h-64 divide-y divide-[var(--line)] overflow-y-auto">
-                {others.map((r) => (
-                  <li key={r.id}>
-                    <button
-                      onClick={() => setSelectedId(r.id)}
-                      className={`flex w-full items-center justify-between gap-2 px-5 py-2.5 text-left ${selectedId === r.id ? "bg-[var(--accent-soft)]" : "hover:bg-stone-50"}`}
-                    >
-                      <span className="truncate text-xs">{r.title}</span>
-                      <StatusChip status={r.status} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+          <Empty icon="review" title="Nothing to review" body="When a run prepares an email or reaches a step that changes something, it stops and waits here." action={<Btn href="/runs/new" variant="ghost">Set up a run</Btn>} />
         </Panel>
+      ) : (
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+          <Panel className="overflow-hidden lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+            {!reviews && !loadFailed && <p className="p-5 text-sm text-[var(--ink-soft)]">Loading…</p>}
+            {loadFailed && <p role="alert" className="p-5 text-sm text-red-800">Could not load the list. {loadFailed} Trying again…</p>}
+            {reviews &&
+              groups.map((g) => {
+                const list = reviews.filter((r) => groupOf(r) === g.key);
+                if (!list.length && !g.empty) return null;
+                return (
+                  <section key={g.key} aria-label={g.title}>
+                    <h2 className="border-b border-[var(--line)] bg-[var(--bg-sunken)] px-4 py-2 text-[0.8125rem] font-semibold">
+                      {g.title} <span className="tnum font-normal text-[var(--ink-soft)]">({list.length})</span>
+                    </h2>
+                    <ul className="divide-y divide-[var(--line)] border-b border-[var(--line)]">
+                      {!list.length && <li className="px-4 py-5 text-sm text-[var(--ink-soft)]">{g.empty}</li>}
+                      {list.map((r) => (
+                        <li key={r.id}>
+                          <button
+                            type="button"
+                            onClick={() => pick(r.id)}
+                            aria-current={selectedId === r.id ? "true" : undefined}
+                            className={`w-full border-l-[3px] px-4 py-3 text-left ${selectedId === r.id ? "border-l-[var(--accent)] bg-[var(--accent-soft)]" : "border-l-transparent hover:bg-[var(--bg-sunken)]"}`}
+                          >
+                            <span className="block truncate text-sm font-semibold">{r.title}</span>
+                            <span className="mt-0.5 block truncate text-[0.8125rem] text-[var(--ink-soft)]">{isAction(r) ? r.recipient : r.payload.subject}</span>
+                            <span className="mt-1.5 block"><StatusChip status={chipOf(r)} /></span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                );
+              })}
+          </Panel>
 
-        <Panel>
-          {selected ? (
-            <>
-              <PanelHead
-                title={selected.title}
-                note={`from ${selected.workflowName} · ${new Date(selected.createdAt).toLocaleString()}`}
-                right={<StatusChip status={approvalValid ? "approved" : selected.status} />}
-              />
-              <div className="space-y-4 p-5">
-                {selected.payload.uncertain && (
-                  <div className="rounded-md border border-orange-400 bg-orange-50 px-4 py-3 text-xs text-orange-950">
-                    <strong>Uncertain outcome:</strong> the page did not confirm this action, but a matching draft exists. Nothing was retried.
-                    Approve to keep it, reject to discard it.
-                  </div>
-                )}
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-md border border-[var(--line)] bg-white px-4 py-3">
-                    <p className="text-[10px] font-medium text-[var(--ink-soft)]">Recipient (exact)</p>
-                    <p className="mt-1 font-mono text-sm">{selected.payload.to ?? selected.recipient}</p>
-                  </div>
-                  <div className="rounded-md border border-[var(--line)] bg-white px-4 py-3">
-                    <p className="text-[10px] font-medium text-[var(--ink-soft)]">Attachments</p>
-                    <p className="mt-1 text-sm">
-                      {selected.payload.attachments?.length
-                        ? selected.payload.attachments.map((a) => `${a.label}`).join("\n")
-                        : "none"}
+          <Panel>
+            {!selected ? (
+              <p className="p-8 text-sm text-[var(--ink-soft)]">{waiting ? "Select an item to inspect it." : "Select a decided item to look back at it."}</p>
+            ) : (
+              <article aria-label={selected.title}>
+                <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--line)] px-5 py-4">
+                  <div className="min-w-0">
+                    <h2 className="break-words text-lg font-semibold">{selected.title}</h2>
+                    <p className="mt-0.5 text-[0.8125rem] text-[var(--ink-soft)]">
+                      From <Link href={`/runs/${selected.runId}`} className="underline">{selected.workflowName}</Link> · {new Date(selected.createdAt).toLocaleString()}
                     </p>
                   </div>
-                </div>
+                  <StatusChip status={chipOf(selected)} />
+                </header>
 
-                <label className="block">
-                  <span className="text-xs font-medium text-[var(--ink-soft)]">Subject</span>
-                  <input
-                    className={`${inputCls} mt-1`}
-                    value={draft?.subject ?? ""}
-                    readOnly={selected.kind === "structured-change"}
-                    onChange={(e) => setDraft((d) => (d ? { ...d, subject: e.target.value } : d))}
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-xs font-medium text-[var(--ink-soft)]">Body</span>
-                  <textarea
-                    className={`${inputCls} mt-1 font-mono text-xs`}
-                    rows={10}
-                    value={draft?.body ?? ""}
-                    readOnly={selected.kind === "structured-change"}
-                    onChange={(e) => setDraft((d) => (d ? { ...d, body: e.target.value } : d))}
-                  />
-                </label>
-
-                {edited && (
-                  <p className="rounded-md border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-                    Unsaved edits. Saving invalidates any previous approval for this item — you must review and approve the new content.
-                  </p>
-                )}
-                {selected.status === "approved" && !approvalValid && (
-                  <p className="rounded-md border border-orange-400 bg-orange-50 px-4 py-3 text-sm text-orange-950">
-                    Approval invalidated: the content changed after approval.
-                  </p>
-                )}
-
-                <div className="flex flex-wrap gap-2 border-t border-[var(--line)] pt-4">
-                  {selected.kind !== "structured-change" && <Btn
-                    variant="ghost"
-                    disabled={busy || !edited}
-                    onClick={() => draft && decide("edit", draft)}
-                  >
-                    Save edits
-                  </Btn>}
-                  <Btn
-                    variant="primary"
-                    disabled={busy || edited || selected.status === "rejected"}
-                    onClick={() => decide("approve")}
-                  >
-                    {selected.kind === "structured-change" ? "Approve and do it" : "Approve this exact content"}
-                  </Btn>
-                  <Btn variant="danger" disabled={busy} onClick={() => decide("reject")}>Reject</Btn>
-                  {selected.kind !== "structured-change" && <Btn variant="primary" disabled={busy || !approvalValid} onClick={deliver} title={approvalValid ? "" : "Requires a valid approval"}>
-                    Deliver (simulation)
-                  </Btn>}
-                  {selected.kind !== "structured-change" && <Btn variant="ghost" disabled={busy || !approvalValid} onClick={sendReal}>
-                    Send real email
-                  </Btn>}
-                </div>
-
-                {message && <p className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">{message}</p>}
-                {error && <p className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
-
-                <p className="text-[11px] text-[var(--ink-soft)]">
-                  Content hash <code className="rounded bg-stone-100 px-1">{selected.contentHash.slice(0, 12)}…</code>
-                  {selected.approvedHash ? (
+                <dl className="divide-y divide-[var(--line)] border-b border-[var(--line)]">
+                  <Fact term="What you approve">
+                    {isAction(selected) ? <>One action on <strong>{selected.recipient}</strong>: “{selected.payload.subject}”.</> : <>One email, word for word as shown below.</>}
+                  </Fact>
+                  <Fact term="Why it needs you">
+                    {selected.payload.uncertain
+                      ? "The page did not confirm the action, but a matching draft exists. Nothing was retried."
+                      : isAction(selected)
+                        ? "This step can change something on the website (save, send, pay or delete), so the run stopped before doing it."
+                        : "It goes out under your name, so a person checks the recipient and the words first."}
+                  </Fact>
+                  {!isAction(selected) && (
                     <>
-                      {" "}· approved hash <code className="rounded bg-stone-100 px-1">{selected.approvedHash.slice(0, 12)}…</code>
+                      <Fact term="Recipient (exact)"><span className="font-mono">{selected.payload.to ?? selected.recipient}</span></Fact>
+                      <Fact term="Attachments">{attachments || "None"}</Fact>
                     </>
-                  ) : null}
-                  {" "}· delivery writes to the local simulated mailbox only.
-                </p>
-              </div>
-            </>
-          ) : (
-            <div className="p-8 text-sm text-[var(--ink-soft)]">Select an item to inspect it.</div>
-          )}
-        </Panel>
-      </div>
+                  )}
+                  <Fact term="If you approve">
+                    {isAction(selected) ? "The run performs this action once, then continues." : "It becomes ready to deliver or send. Approving on its own sends nothing."}
+                  </Fact>
+                  <Fact term="If you reject">{isAction(selected) ? "The action is not performed and that run or row stops there." : "It is never sent. The row is marked rejected."}</Fact>
+                </dl>
+
+                <div className="space-y-4 p-5">
+                  {selected.runStatus === "cancelled" && <Notice tone="wait">This run was cancelled, so nothing from it can be approved or sent.</Notice>}
+                  {isAction(selected) ? (
+                    <Field label="Exactly what will happen">
+                      <pre className="whitespace-pre-wrap break-words rounded-lg border border-[var(--line)] bg-[var(--bg-sunken)] p-4 font-mono text-[0.8125rem]">{selected.payload.body}</pre>
+                    </Field>
+                  ) : (
+                    <>
+                      <Field label="Subject">
+                        <input className={inputCls} value={draft?.subject ?? ""} readOnly={closed} onChange={(e) => setDraft((d) => (d ? { ...d, subject: e.target.value } : d))} />
+                      </Field>
+                      <Field label="Body">
+                        <textarea className={`${inputCls} leading-relaxed`} rows={9} value={draft?.body ?? ""} readOnly={closed} onChange={(e) => setDraft((d) => (d ? { ...d, body: e.target.value } : d))} />
+                      </Field>
+                    </>
+                  )}
+
+                  {edited && <Notice tone="wait">Unsaved edits. Saving removes any earlier approval, so you approve the new words.</Notice>}
+                  {selected.status === "approved" && !approvedNow(selected) && <Notice tone="wait">Approval invalidated: the content changed after approval.</Notice>}
+                  {message && <Notice tone="ok">{message}</Notice>}
+                  {error && <Notice tone="bad">{error}</Notice>}
+
+                  {!closed && (
+                    <div className="space-y-3 border-t border-[var(--line)] pt-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {selected.status !== "approved" && (
+                          <Btn disabled={busy || edited || selected.status === "rejected"} onClick={() => void decide("approve")}>
+                            <Icon name="check" />
+                            {isAction(selected) ? "Approve and do it" : "Approve this exact content"}
+                          </Btn>
+                        )}
+                        {!isAction(selected) && <Btn variant="ghost" disabled={busy || !edited} onClick={() => void decide("edit")}>Save edits</Btn>}
+                        {!selected.payload.deliveredAt && selected.status !== "rejected" && (
+                          <Btn variant="danger" className="sm:ml-auto" disabled={busy} onClick={() => void decide("reject")}>Reject</Btn>
+                        )}
+                      </div>
+                      {!isAction(selected) && approvedNow(selected) && (
+                        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--bg-sunken)] p-3">
+                          <span className="mr-auto text-sm font-medium">Approved. Next:</span>
+                          {!selected.payload.deliveredAt && <Btn disabled={busy || edited} onClick={() => void deliver()}>Deliver (simulation)</Btn>}
+                          <Btn variant="ghost" disabled={busy || edited} onClick={sendReal}>Send real email</Btn>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <details className="text-xs text-[var(--ink-soft)]">
+                    <summary>Approval record</summary>
+                    <p className="mt-1">
+                      Content hash <code>{selected.contentHash.slice(0, 12)}…</code>
+                      {selected.approvedHash && <> · approved hash <code>{selected.approvedHash.slice(0, 12)}…</code></>}. “Deliver (simulation)” writes only to the local sample mailbox.
+                    </p>
+                  </details>
+                </div>
+              </article>
+            )}
+          </Panel>
+        </div>
+      )}
     </main>
   );
 }

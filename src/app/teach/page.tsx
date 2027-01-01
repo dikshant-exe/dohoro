@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { call } from "@/lib/client";
-import { Panel, PanelHead, StatusChip, Btn, inputCls } from "@/components/ui";
+import { Panel, PanelHead, StatusChip, Btn, PageHeader, Notice, inputCls } from "@/components/ui";
 
 interface RecEvent {
   seq: number;
@@ -57,6 +57,22 @@ export default function TeachPage() {
     }
   }, []);
 
+  // Leaving this page must not orphan a recording: remember it for this tab.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const id = sessionStorage.getItem("dohoro-recording");
+      if (!id) return;
+      fetch(`/api/recordings/${id}`)
+        .then((r) => (r.ok ? (r.json() as Promise<RecState>) : null))
+        .then((d) => {
+          if (d && ["recording", "paused", "stopped"].includes(d.status)) setSession((cur) => cur ?? d);
+          else sessionStorage.removeItem("dohoro-recording");
+        })
+        .catch(() => undefined);
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+
   useEffect(() => {
     if (!session) return;
     const first = setTimeout(() => poll(session.id), 0);
@@ -81,6 +97,7 @@ export default function TeachPage() {
   async function startOver() {
     if (!session || !window.confirm("Throw away this recording?")) return;
     await control("discard");
+    sessionStorage.removeItem("dohoro-recording");
     setSession(null);
     setCompiled(null);
     setError("");
@@ -98,6 +115,7 @@ export default function TeachPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not start a session");
+      sessionStorage.setItem("dohoro-recording", data.id);
       setSession({
         id: data.id,
         status: "recording",
@@ -155,6 +173,7 @@ export default function TeachPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Compilation failed");
+      sessionStorage.removeItem("dohoro-recording");
       setCompiled({ workflowId: data.workflowId });
       setTimeout(() => router.push(`/workflows/${data.workflowId}`), 600);
     } catch (err) {
@@ -165,17 +184,21 @@ export default function TeachPage() {
 
   const portalUrl = session?.startUrl ?? `${typeof window !== "undefined" ? window.location.origin : ""}/portal`;
 
-  return (
-    <main className="grid gap-6 pt-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="space-y-6">
-        <div>
-          <h1 className="mt-2 text-2xl font-semibold">Teach a task</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--ink-soft)]">
-            Capture supported browser actions while you perform the task once. Passwords, session cookies and authorization headers are never
-            recorded; sensitive fields are masked on the page before any value leaves the browser.
-          </p>
-        </div>
+  const stage = !session ? 0 : session.status === "stopped" ? 2 : 1;
 
+  return (
+    <main className="space-y-6 pt-7">
+      <PageHeader title="Teach a task" lead="Do the task once while Dohoro watches. Passwords, cookies and sign-in headers are never recorded.">
+        <ol className="mt-4 flex flex-wrap gap-2 text-[0.8125rem]">
+          {["Start", "Do the task, then stop", "Turn it into a workflow"].map((label, i) => (
+            <li key={label} aria-current={stage === i ? "step" : undefined} className={`rounded-full border px-3 py-1 ${stage === i ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold" : "border-[var(--line)] text-[var(--ink-soft)]"}`}>
+              {i + 1}. {label}
+            </li>
+          ))}
+        </ol>
+      </PageHeader>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+      <div className="space-y-6">
         <Panel>
           <PanelHead
             title="Session controls"
@@ -205,15 +228,15 @@ export default function TeachPage() {
                     A Chrome or Edge window opens with its own saved profile. Sign in once, close it, then record. Passwords are never recorded.
                   </p>
                 </div>
-                <div className="rounded-md border border-[var(--line)] bg-amber-50/70 p-4 text-xs leading-relaxed text-amber-950">
-                  <p className="font-medium">Runnable local demonstration</p>
+                <details className="rounded-lg border border-[var(--line)] bg-[var(--bg-sunken)] p-4 text-[0.8125rem] leading-relaxed" open>
+                  <summary className="font-semibold">Practice run on the sample portal</summary>
                   <ol className="mt-2 list-decimal space-y-1 pl-4">
                     <li>Press <strong>Start recording</strong> — the indicator turns red.</li>
                     <li>Open the sample portal and pick <strong>Aurora Bakery → INV-1041 → Prepare invoice email</strong>.</li>
                     <li>Type the recipient, subject and message, choose the invoice PDF, then press <strong>Create draft</strong>.</li>
                     <li>Return here, stop the recording, and compile it into a workflow.</li>
                   </ol>
-                </div>
+                </details>
               </>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
@@ -240,7 +263,7 @@ export default function TeachPage() {
                 {!session.startUrl && <span className="ml-auto text-sm">Do the task in the Dohoro browser window, then press Stop.</span>}
               </div>
             )}
-            {error && <p className="text-sm text-red-700">{error}</p>}
+            {error && <Notice tone="bad">{error}</Notice>}
           </div>
         </Panel>
 
@@ -310,10 +333,10 @@ export default function TeachPage() {
         </Panel>
 
         <Panel>
-          <PanelHead title="Recorder pairing" note="Chromium extension (optional)" />
+          <PanelHead title="Chrome extension (optional)" note="For recording another local page" />
           <div className="space-y-2 p-5 text-xs leading-relaxed text-[var(--ink-soft)]">
             <p>
-              The in-app recorder is active on the sample portal automatically. To record on another local page, load the unpacked{" "}
+              The sample portal records by itself. For another local page, load the unpacked{" "}
               <code className="rounded bg-stone-100 px-1">extension/</code> folder in Chrome and enter this code:
             </p>
             <p className="select-all rounded-md border border-[var(--line)] bg-white px-3 py-2 font-mono text-sm text-[var(--ink)]">
@@ -339,6 +362,7 @@ export default function TeachPage() {
           </ul>
         </Panel>
       </aside>
+      </div>
     </main>
   );
 }

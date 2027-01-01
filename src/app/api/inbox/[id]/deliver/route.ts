@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { decideReview, getReview, hashContent, listBatchItems, markMessageSent, patchBatchItem, patchRun, getRun, listReviews } from "@/lib/store";
+import { getReview, getRun, hashContent, markMessageSent, markReview } from "@/lib/store";
+import { settleRun, wasDelivered } from "@/lib/runtime/settle";
 import { jsonError, messageOf } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +13,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const { id } = await ctx.params;
   const review = await getReview(id);
   if (!review) return jsonError("Review item not found", 404);
+
+  if (wasDelivered(review)) return jsonError("This draft was already delivered or sent.", 409);
+  if ((await getRun(review.runId))?.status === "cancelled") return jsonError("That run was cancelled, so nothing from it is delivered.", 409);
 
   const p = review.payload as { mailboxId?: string; to?: string; subject?: string; body?: string };
   const currentHash = hashContent({
@@ -31,23 +35,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
   try {
     if (p.mailboxId) await markMessageSent(p.mailboxId, { subject: p.subject, body: p.body });
-    await decideReview(id, "approve"); // refresh decidedAt, hash unchanged
-
-    const siblings = await listReviews(review.runId);
-    const stillPending = siblings.some(
-      (s) => s.batchItemId === review.batchItemId && (s.status === "pending" || s.status === "invalidated"),
-    );
-    if (!stillPending && review.batchItemId) {
-      await patchBatchItem(review.batchItemId, { status: "completed" });
-    }
-    if (!stillPending) {
-      const run = await getRun(review.runId);
-      if (run) {
-        const all = await listReviews(review.runId);
-        const anyPending = all.some((s) => s.status === "pending" || s.status === "invalidated");
-        if (!anyPending) await patchRun(run.id, { status: run.mode === "batch" ? "completed" : "completed", finishedAt: new Date() });
-      }
-    }
+    await markReview(id, { deliveredAt: new Date().toISOString() });
+    await settleRun(review.runId);
     return NextResponse.json({ ok: true, simulation: true, deliveredTo: p.to });
   } catch (err) {
     return jsonError(messageOf(err), 500);

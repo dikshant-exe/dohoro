@@ -23,6 +23,9 @@ export function transportFor(s: SmtpSettings) {
   });
 }
 
+/** The connection was never made, so nothing was handed over. */
+export const unreachable = (err: unknown) => (err as { syscall?: string }).syscall === "connect";
+
 /**
  * Did the server definitely NOT accept the message? Only then is it safe to
  * call it "failed". Anything unclear is "uncertain" and is never resent on its own.

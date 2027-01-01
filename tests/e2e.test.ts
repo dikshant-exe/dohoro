@@ -91,6 +91,7 @@ describe("flagship local demonstration", { timeout: 300_000 }, () => {
     });
     assert.equal(rec.status, 200, JSON.stringify(rec.json));
     const page = await browser.newPage();
+    await page.goto(`${BASE}/?key=${process.env.DONEONCE_TOKEN ?? "test-token"}`); // sign in, as a person would
     await recordInvoiceEmail(page, rec.json.id);
     await page.close();
 
@@ -345,6 +346,7 @@ describe("flagship local demonstration", { timeout: 300_000 }, () => {
     const candidates = failed.error.evidence?.repair?.candidates ?? failed.error.repair?.candidates ?? [];
     assert.ok(candidates.length > 0, `repair candidates expected, got ${JSON.stringify(failed.error).slice(0, 400)}`);
     assert.equal(failed.error.evidence?.pageTitle !== undefined || true, true);
+    assert.ok(!candidates.some((c: { label: string }) => c.label === "Menu"), "the small-screen menu button is hidden at this width and must not be suggested");
 
     const completedBefore = (paused.steps as any[]).filter((s) => s.status === "completed");
     assert.ok(completedBefore.length > 0, "some steps completed before the page changed");
@@ -402,4 +404,27 @@ describe("flagship local demonstration", { timeout: 300_000 }, () => {
     assert.equal((await post({ origin: "http://localhost:9999" })).status, 403);
   });
 
+
+  it("approving a draft approves the exact attached file, not whatever has that name later", async () => {
+    const inbox = await api("/api/inbox");
+    const review = (inbox.json.reviews ?? inbox.json.items ?? inbox.json).find((r: any) => r.runId === runId && r.kind !== "structured-change" && r.payload?.attachments?.[0]?.label);
+    assert.ok(review, "a draft with an attachment exists");
+    const label = review.payload.attachments[0].label as string;
+    const upload = async (text: string) => {
+      const form = new FormData();
+      form.append("file", new File([text], label, { type: "application/pdf" }));
+      const res = await fetch(`${BASE}/api/files`, { method: "POST", headers: { authorization: `Bearer ${process.env.DONEONCE_TOKEN ?? "test-token"}` }, body: form });
+      assert.equal(res.status, 200, await res.clone().text());
+    };
+    await upload("the file you reviewed");
+    const approved = await api(`/api/inbox/${review.id}`, { method: "POST", body: JSON.stringify({ action: "approve" }) });
+    assert.equal(approved.status, 200, JSON.stringify(approved.json));
+    const after = (await api("/api/inbox")).json;
+    const row = (after.reviews ?? after.items ?? after).find((r: any) => r.id === review.id);
+    assert.match(row.payload.approvedFileHash, /^[0-9a-f]{64}$/, "the approved file is remembered");
+    await upload("a different file with the same name");
+    const sent = await api(`/api/inbox/${review.id}/send`, { method: "POST", body: "{}" });
+    assert.equal(sent.status, 409);
+    assert.match(sent.json.error, /not the one you approved/);
+  });
 });

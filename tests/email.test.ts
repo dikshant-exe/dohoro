@@ -26,13 +26,15 @@ describe("real email and AI suggestions", () => {
   let smtp: SMTPServer;
   let ai: Server;
   let aiSaw = "";
+  let signInDelay = 0; // real providers take a moment to sign in
 
   before(async () => {
     smtp = new SMTPServer({
       authOptional: false,
       allowInsecureAuth: true,
       disabledCommands: ["STARTTLS"],
-      onAuth: (auth, _s, done) => (auth.password === "app-pass" ? done(null, { user: auth.username }) : done(new Error("bad login"))),
+      onAuth: (auth, _s, done) =>
+        void setTimeout(() => (auth.password === "app-pass" ? done(null, { user: auth.username }) : done(new Error("bad login"))), signInDelay),
       onRcptTo: (address, _s, done) => done(address.address.startsWith("nobody@") ? Object.assign(new Error("no such user"), { responseCode: 550 }) : null),
       onData: (stream, session, done) => {
         void simpleParser(stream).then((mail) => {
@@ -180,6 +182,42 @@ describe("real email and AI suggestions", () => {
     const done = (await api("/api/email", { action: "send" })).json;
     assert.equal(done.sent, 2);
     assert.equal(received.length, before + 2);
+  });
+
+  it("sends an inbox draft exactly once when Send is pressed twice", { timeout: 120_000 }, async () => {
+    const { readFileSync } = await import("node:fs");
+    const pkg = JSON.parse(readFileSync("examples/invoice-email.dohoro.json", "utf8").replaceAll(/http:\/\/(127\.0\.0\.1|localhost):\d+/g, BASE));
+    const id = (await api("/api/workflows", pkg)).json.workflowIds[0];
+    await api(`/api/workflows/${id}/actions`, { action: "confirm-review" });
+    const input = { recipient: "hello@blueridge.example", subject: "Twice", message: "m", attachment: "INV-1042" };
+    const run = (await api("/api/runs", { workflowId: id, mode: "single", input, start: true })).json.runId;
+    let state: any;
+    for (let i = 0; i < 100 && state?.run.status !== "awaiting-review"; i++) {
+      await new Promise((r) => setTimeout(r, 300));
+      state = (await api(`/api/runs/${run}`)).json;
+    }
+    const draft = state.reviews[0];
+    // Approving records the exact file, so it has to be among your uploaded files first.
+    await upload(draft.payload.attachments[0].label, "invoice");
+    assert.equal((await api(`/api/inbox/${draft.id}`, { action: "approve" })).status, 200);
+
+    const before = received.length;
+    signInDelay = 1500;
+    const first = api(`/api/inbox/${draft.id}/send`, {});
+    await new Promise((r) => setTimeout(r, 400));
+    const second = await api(`/api/inbox/${draft.id}/send`, {});
+    const done = await first;
+    signInDelay = 0;
+    assert.equal(done.status, 200, JSON.stringify(done.json));
+    assert.equal(second.status, 409, JSON.stringify(second.json));
+    assert.equal(received.length, before + 1);
+  });
+
+  it("adds an email once when the same list is prepared twice at the same moment", async () => {
+    const list_ = { action: "compose", csv: "Email\n" + Array.from({ length: 40 }, (_, i) => `same${i}@example.com`).join("\n"), toColumn: "Email", subject: "Same moment", body: "Hi" };
+    const [a, b] = await Promise.all([api("/api/email", list_), api("/api/email", list_)]);
+    assert.equal(a.json.added + b.json.added, 40, `${a.json.added} and ${b.json.added}`);
+    assert.equal((await list()).filter((m) => m.subject === "Same moment").length, 40);
   });
 
   it("refuses nonsense limits", async () => {

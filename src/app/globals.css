@@ -1,15 +1,19 @@
 @import "tailwindcss";
 
+/* One visual language: warm paper, charcoal type, a single cobalt accent. */
 :root {
-  --bg: #fafafa;
-  --bg-raised: #ffffff;
-  --ink: #18181b;
-  --ink-soft: #5b5b63;
-  --line: #e4e4e7;
-  --accent: #1d4ed8;
-  --accent-soft: #eff4ff;
+  --bg: #f6f4ef;
+  --bg-raised: #fffefc;
+  --bg-sunken: #efece5;
+  --ink: #1d1c1a;
+  --ink-soft: #5c574f;
+  --line: #e3ded4;
+  --line-strong: #cfc8bb;
+  --accent: #2b44c7;
+  --accent-strong: #213699;
+  --accent-soft: #eceffc;
   --ok: #1f6f4a;
-  --warn: #8a6100;
+  --warn: #8a5a00;
   --bad: #9b2c2c;
 }
 
@@ -18,8 +22,14 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  font-feature-settings: "cv02", "cv03", "cv04";
   -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.012em;
+  text-wrap: balance;
 }
 
 *:focus-visible {
@@ -29,6 +39,28 @@ body {
 
 .tnum {
   font-variant-numeric: tabular-nums;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+input[type="file"]::file-selector-button {
+  margin-right: 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.5rem;
+  background: var(--bg-raised);
+  padding: 0.4rem 0.75rem;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+details > summary {
+  cursor: pointer;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -75,8 +107,8 @@ main .grid > * {
   top: -4rem;
   z-index: 100;
   padding: 0.5rem 0.75rem;
-  border-radius: 0.375rem;
-  background: var(--ink, #1c1917);
+  border-radius: 0.5rem;
+  background: var(--ink);
   color: #fff;
 }
 .skip-link:focus {

@@ -87,6 +87,7 @@ export const runSteps = sqliteTable("run_steps", {
   finishedAt: time("finished_at"),
 }, (t) => [
   index("run_steps_run").on(t.runId),
+  index("run_steps_item").on(t.batchItemId),
 ]);
 
 export const batchItems = sqliteTable("batch_items", {
@@ -124,6 +125,7 @@ export const reviewItems = sqliteTable("review_items", {
   createdAt: now("created_at"),
 }, (t) => [
   index("review_items_run").on(t.runId, t.status),
+  index("review_items_item").on(t.batchItemId),
 ]);
 
 /** Local simulated mailbox. Always rendered as SIMULATION in the UI. */

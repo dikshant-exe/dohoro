@@ -20,6 +20,7 @@ const FILTERS = [
   { value: "problem", label: "Problems", match: (s: string) => ["failed", "needs-attention", "interrupted", "preflight-blocked", "paused"].includes(s) },
   { value: "review", label: "Waiting for review", match: (s: string) => s === "awaiting-review" },
   { value: "done", label: "Completed", match: (s: string) => s === "completed" },
+  { value: "rejected", label: "Rejected", match: (s: string) => s === "rejected" },
 ];
 
 export default function HistoryPage() {
@@ -60,9 +61,9 @@ export default function HistoryPage() {
   const shown = (runs ?? []).filter((r) => match(r.status) && `${r.workflowName} ${r.csvName ?? ""}`.toLowerCase().includes(query.toLowerCase()));
 
   return (
-    <main className="space-y-6 pt-6">
+    <main className="space-y-6 pt-7">
       <div>
-        <h1 className="text-2xl font-semibold">History</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight">History</h1>
         <p className="mt-1 text-sm text-[var(--ink-soft)]">Everything that has been run, newest first.</p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -83,7 +84,7 @@ export default function HistoryPage() {
       ) : (
         <Panel>
           <ul className="divide-y divide-[var(--line)]">
-            {!runs && <li className="px-5 py-6 text-sm text-[var(--ink-soft)]">Loading…</li>}
+            {!runs && <li className="px-5 py-6 text-sm text-[var(--ink-soft)]">{error ? "Your history could not be loaded. Trying again…" : "Loading…"}</li>}
             {shown.map((r) => (
               <li key={r.id} data-testid="history-row" className="flex flex-wrap items-center gap-3 px-5 py-3">
                 <div className="min-w-0 flex-1">

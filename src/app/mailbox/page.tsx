@@ -52,8 +52,8 @@ export default function MailboxPage() {
       <ul className="mt-6 space-y-4">
         {messages?.map((m) => (
           <li key={m.id} className="rounded-md border border-stone-200 bg-white p-5">
-            <div className="flex items-start justify-between gap-4">
-              <div>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 break-words">
                 <p className="text-sm text-stone-500">To: <span className="font-medium text-stone-800">{m.to}</span></p>
                 <p className="mt-1 font-semibold">{m.subject}</p>
               </div>
@@ -65,11 +65,11 @@ export default function MailboxPage() {
                 {m.direction === "sent" ? "delivered (sim)" : "draft"}
               </span>
             </div>
-            <pre className="mt-3 whitespace-pre-wrap font-sans text-sm text-stone-700">{m.body}</pre>
+            <pre className="mt-3 whitespace-pre-wrap break-words font-sans text-sm text-stone-700">{m.body}</pre>
             {m.attachments.length > 0 && (
               <p className="mt-3 text-xs text-stone-500">{m.attachments.map((a) => a.label).join(", ")}</p>
             )}
-            <p className="mt-3 text-[11px] text-stone-400">
+            <p className="mt-3 text-[11px] text-stone-500">
               {new Date(m.createdAt).toLocaleString()} · simulation
             </p>
           </li>

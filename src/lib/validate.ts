@@ -36,3 +36,9 @@ export function validateRunInput(spec: WorkflowSpec, values: Record<string, unkn
   }
   return issues;
 }
+
+/** Keeps only the values the workflow declares, so nothing hidden can reach a step or an approval. */
+export function declaredOnly(spec: { inputs: { id: string }[] }, input: Record<string, unknown>): Record<string, unknown> {
+  const ids = new Set(spec.inputs.map((i) => i.id));
+  return Object.fromEntries(Object.entries(input).filter(([k]) => ids.has(k)));
+}

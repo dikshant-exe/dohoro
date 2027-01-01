@@ -4,6 +4,7 @@ import { hardenImported } from "../src/lib/workflow/imported";
 import { toCsv } from "../src/lib/csv";
 
 // Attacks that once worked, or must never start working. Needs the app on 127.0.0.1:3100.
+import { runnerValue } from "../src/lib/access";
 const BASE = "http://127.0.0.1:3100";
 const send = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   fetch(BASE + path, {
@@ -43,7 +44,23 @@ describe("hostile input", () => {
     const marked = { "x-doneonce-runner": "1", origin: BASE };
     assert.equal((await send("/api/email", { action: "send" }, marked)).status, 403);
     assert.equal((await fetch(`${BASE}/settings`, { headers: marked })).status, 403);
-    assert.equal((await fetch(`${BASE}/portal`, { headers: marked })).status, 200);
+    assert.equal((await fetch(`${BASE}/portal`, { headers: marked })).status, 401, "the marker alone opens nothing");
+    assert.equal((await fetch(`${BASE}/portal`, { headers: { "x-doneonce-runner": runnerValue() } })).status, 200);
+  });
+
+  it("answers an odd access token with a refusal, not a server error", async () => {
+    // Same length as the real token in characters, but longer in bytes.
+    const res = await fetch(`${BASE}/api/runs`, { method: "POST", headers: { authorization: "Bearer test-tok\u00e9n", "content-type": "application/json", origin: BASE }, body: "{}" });
+    assert.ok(res.status < 500, `got ${res.status}`);
+  });
+
+  it("makes typing into a shared workflow's pages ask first", () => {
+    const spec = shared("https://bank.example/", "https://bank.example", [
+      { id: "2", kind: "fill", label: "Amount", locators: [{ strategy: "label", value: "Amount" }], approval: false, bindings: [{ value: "{{amount}}", input: "amount", transform: "none" }] },
+    ]);
+    const out = hardenImported(spec as never, "3100");
+    assert.ok("spec" in out);
+    if ("spec" in out) assert.equal(out.spec.steps[1]!.approval, true);
   });
 
   it("does not let two steps share one approval", async () => {
@@ -113,7 +130,8 @@ describe("hostile input", () => {
     const res = await fetch(`${BASE}/api/files`, { method: "POST", headers: { authorization: "Bearer test-token" }, body: form });
     assert.equal(res.status, 200);
     const { saved } = await res.json();
-    assert.match(saved[0], /^a{45}\.txt$/);
+    // Forty characters, then a mark taken from the whole name, so two long names cannot collide.
+    assert.match(saved[0], /^a{40}-[0-9a-f]{8}\.txt$/);
   });
 
   it("cannot be framed and does not load anything from outside", async () => {

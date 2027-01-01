@@ -167,6 +167,14 @@ export const workflowSpecSchema = z.object({
     const ids = spec[key].map((x) => x.id);
     if (new Set(ids).size !== ids.length) ctx.addIssue({ code: "custom", path: [key], message: "Every id must be different." });
   }
+  spec.inputs.forEach((input, i) => {
+    if (!input.pattern) return;
+    try {
+      new RegExp(input.pattern);
+    } catch {
+      ctx.addIssue({ code: "custom", path: ["inputs", i, "pattern"], message: "This expected-format pattern is not a valid regular expression." });
+    }
+  });
 });
 export type WorkflowSpec = z.infer<typeof workflowSpecSchema>;
 

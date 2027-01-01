@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { listBatchItems } from "@/lib/store";
+import { getRun, listBatchItems } from "@/lib/store";
 import { retryItems } from "@/lib/runtime/runner";
 import { jsonError, messageOf, readJson } from "@/lib/api";
 
@@ -23,6 +23,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!ids.length) return jsonError("Pick at least one row.", 400);
   if (ids.length > 500) return jsonError("Pick at most 500 rows at a time.", 400);
   try {
+    if ((await getRun(id))?.status === "cancelled") return jsonError("A cancelled run stays cancelled. Start a new run for these rows.", 409);
     const items = await listBatchItems(id);
     const byId = new Map(items.map((i) => [i.id, i]));
     const run: string[] = [];

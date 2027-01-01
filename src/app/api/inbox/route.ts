@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
-import { listReviews, listRuns, getWorkflow } from "@/lib/store";
+import { listReviews, listWorkflows, pendingReviewCount, runSummaries } from "@/lib/store";
 import { jsonError } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
+  // The sidebar asks every few seconds and needs only the number.
+  if (new URL(req.url).searchParams.has("count")) return NextResponse.json({ pending: await pendingReviewCount() });
   const reviews = await listReviews();
-  const runs = await listRuns(100);
-  const out = await Promise.all(
-    reviews.map(async (r) => {
-      const run = runs.find((x) => x.id === r.runId);
-      const wf = run ? await getWorkflow(run.workflowId) : null;
+  const runs = new Map((await runSummaries()).map((r) => [r.id, r]));
+  const names = new Map((await listWorkflows()).map((w) => [w.id, w.name]));
+  const out = reviews.map((r) => {
+      const run = runs.get(r.runId);
       return {
         id: r.id,
         runId: r.runId,
@@ -24,11 +25,10 @@ export async function GET() {
         approvedHash: r.approvedHash,
         createdAt: r.createdAt,
         decidedAt: r.decidedAt,
-        workflowName: wf?.name ?? "Unknown workflow",
-        rowKey: null as string | null,
+        workflowName: (run && names.get(run.workflowId)) ?? "Unknown workflow",
+        runStatus: run?.status ?? null,
       };
-    }),
-  );
-  return NextResponse.json({ reviews: out, pending: out.filter((r) => r.status === "pending" || r.status === "invalidated").length });
+  });
+  return NextResponse.json({ reviews: out, pending: out.filter((r) => r.runStatus !== "cancelled" && (r.status === "pending" || r.status === "invalidated")).length });
 }
 

@@ -1,5 +1,7 @@
 # Checklist
 
+Feature history. For the current release state see `ACCEPTANCE.md`.
+
 - [x] Workflow schema, persistence, interpreter
 - [x] Sample portal and simulated mailbox
 - [x] Recording: in-app and Chrome extension

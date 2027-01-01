@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { confirmReview, duplicateWorkflow, getSpec, getWorkflow } from "@/lib/store";
 import { jsonError, messageOf, readJson } from "@/lib/api";
+import { withoutAddressData } from "@/lib/workflow/share";
 import { findSecrets, stripSecrets, workflowPackageSchema } from "@/lib/workflow/schema";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +37,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         if (step.kind === "select") step.expected = { kind: "none", value: "" };
       }
       if (body.includeEvidence === false) for (const step of cleanSpec.steps) delete step.evidence;
+      // Search words, names and ids typed into a form end up in addresses.
+      const addresses = withoutAddressData(cleanSpec.steps);
+      cleanSpec.steps = addresses.value;
+      if (addresses.removed) cleanSpec.provenance.notes = [...cleanSpec.provenance.notes, "Details after ? or # were removed from web addresses when this was shared. Check the steps that open a page."];
       const pkg = {
         packageVersion: 1 as const,
         exportedAt: new Date().toISOString(),

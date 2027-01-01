@@ -13,7 +13,7 @@ export function normaliseUrl(raw: string): string {
 
 /** Open the Dohoro browser at a site and record what the user does there. */
 export async function startWebRecording(recordingId: string, startUrl: string) {
-  const context = await openProfile("teaching");
+  const context = await openProfile("teaching", [new URL(startUrl).origin]);
   try {
     let seq = 0;
     let queue = Promise.resolve();

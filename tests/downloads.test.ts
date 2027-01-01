@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchClean } from "../src/lib/browser";
-import { executeStep, StepError } from "../src/lib/runtime/interpreter";
+import { executeStep, stepDeadline, StepError } from "../src/lib/runtime/interpreter";
 import { blockedDownload } from "../src/lib/runtime/downloads";
 import { validateSpec } from "../src/lib/workflow/schema";
 
@@ -26,7 +26,7 @@ before(async () => {
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  browser = await launchClean();
+  browser = await launchClean([origin]);
   page = await (await browser.newContext({ acceptDownloads: true })).newPage();
 });
 after(async () => {
@@ -51,6 +51,19 @@ describe("downloads", () => {
     const r = await run("ok.txt", dir);
     assert.equal(readFileSync(join(dir, "ok.txt"), "utf8"), "hello");
     assert.equal(r.output.file, "ok.txt");
+  });
+
+  it("does not let a second file of the same name replace the first", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dl-"));
+    const [a, b] = [await run("ok.txt", dir), await run("ok.txt", dir)];
+    assert.deepEqual([a.output.file, b.output.path === a.output.path], ["ok.txt", false]);
+    assert.equal(readFileSync(join(dir, "ok (2).txt"), "utf8"), "hello");
+  });
+
+  it("gives a download far longer than a click before calling the page stuck", () => {
+    const step = (kind: string) => ({ kind, timeoutMs: 10_000 }) as Parameters<typeof stepDeadline>[0];
+    assert.equal(stepDeadline(step("click")), 30_000);
+    assert.ok(stepDeadline(step("download")) >= 600_000);
   });
 
   it("refuses and deletes a file over the size limit", async () => {

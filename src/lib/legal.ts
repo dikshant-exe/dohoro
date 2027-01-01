@@ -1,7 +1,7 @@
 /** The terms and privacy notice. The app, the website and LICENSE are all made from this file. */
 export const LEGAL_VERSION = "2026-12-16";
 export const OWNER = "dikshant-exe";
-export const CONTACT_URL = "https://github.com/dikshant-exe/build-doneonce-automation-app/issues";
+export const CONTACT_URL = "https://github.com/dikshant-exe/dohoro/issues";
 
 export interface Section {
   title: string;

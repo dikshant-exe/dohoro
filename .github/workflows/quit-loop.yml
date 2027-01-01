@@ -1,0 +1,111 @@
+# Quits the packaged Windows app many times with its browser open. A fault here showed up
+# once in ten ordinary builds, so one quit per build is not enough to find it.
+name: Quit loop
+on:
+  push:
+    branches: [release/dohoro-v1]
+    paths:
+      - .github/workflows/quit-loop.yml
+      - scripts/quit-loop.mjs
+      - scripts/first-launch-kill.mjs
+      - scripts/upgrade-check.mjs
+      - hotfix/**
+      - src/lib/vault.ts
+      - tests/quit.test.ts
+      - electron/**
+      - src/lib/browser.ts
+      - src/lib/profile-vault.ts
+      - src/lib/shutdown.ts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run desktop:prepare
+      - run: npx electron-builder --publish never --dir
+      - run: node scripts/quit-loop.mjs release/win-unpacked/Dohoro.exe 80
+        timeout-minutes: 45
+
+  # Real file locks need real Windows. This runs on its own so it reports even when another job fails.
+  failure-paths:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsx --test tests/quit.test.ts
+
+  first-launch-kill:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run desktop:prepare
+      - run: npx electron-builder --publish never --dir
+      - run: node scripts/first-launch-kill.mjs release/win-unpacked/Dohoro.exe
+        timeout-minutes: 15
+
+  # The smallest possible fix on 0.8.6, built and tried. Nothing is published and no version changes.
+  hotfix-0-8-6:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: 0.8.6 with only the key-loss patch
+        shell: bash
+        run: |
+          git worktree add ../old v0.8.6
+          git -C ../old apply "$PWD/hotfix/0.8.6-key-loss.patch"
+          cd ../old && npm ci && npm run desktop:prepare && npx electron-builder --publish never --win nsis
+      - run: npm ci
+      - name: First launches force-closed
+        shell: bash
+        run: node scripts/first-launch-kill.mjs ../old/release/win-unpacked/Dohoro.exe
+        timeout-minutes: 10
+      - name: Installed over the published 0.8.6
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEALTHY_ONLY: "1"
+        run: |
+          gh release download v0.8.6 --dir published --pattern Dohoro-Setup-0.8.6.exe
+          node scripts/upgrade-check.mjs published/Dohoro-Setup-0.8.6.exe "$(ls ../old/release/Dohoro-Setup-*.exe)"
+        timeout-minutes: 15
+
+  # The published installer, with the new build installed over it.
+  upgrade-from-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run desktop:prepare
+      - run: npx electron-builder --publish never --win nsis
+      - name: Download the released installer and check it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.8.6 --dir old --pattern Dohoro-Setup-0.8.6.exe --pattern SHA256SUMS.txt
+          cd old && grep 'Dohoro-Setup-0.8.6.exe' SHA256SUMS.txt | sha256sum --check
+      - shell: bash
+        run: node scripts/upgrade-check.mjs old/Dohoro-Setup-0.8.6.exe "$(ls release/Dohoro-Setup-*.exe)"
+        timeout-minutes: 20

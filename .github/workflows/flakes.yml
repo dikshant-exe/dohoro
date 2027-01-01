@@ -1,0 +1,36 @@
+# Run by hand: repeats the lifecycle test under a debugger to catch the Windows crash at process exit.
+name: Flaky test search
+on:
+  workflow_dispatch:
+jobs:
+  lifecycle-crash:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2, 3, 4] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # Node turns Windows crash reporting off, so no dump is written. A debugger sees the fault itself.
+      - name: Run the file under the debugger until it crashes
+        run: |
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          if (-not (Test-Path $cdb)) { throw "No debugger on this runner" }
+          $env:_NT_SYMBOL_PATH = 'srv*C:\symbols*https://msdl.microsoft.com/download/symbols'
+          $node = (Get-Command node).Source
+          $crashed = 0
+          foreach ($i in 1..120) {
+            # -xd av: access violations Node handles itself are passed on; only unhandled ones stop.
+            $out = & $cdb -g -G -o -hd -xd av -c '.echo CRASHED; |; .exr -1; .ecxr; r; k 60; ~*k 12; lm; q' $node node_modules/tsx/dist/cli.mjs --test tests/lifecycle.test.ts 2>&1 | Out-String
+            if ($out -match '(?m)^CRASHED') {
+              Write-Host "--- run $i crashed"
+              Write-Host (($out -split "`n" | Where-Object { $_ -notmatch '^ModLoad|NatVis' }) -join "`n")
+              $crashed++
+              break
+            }
+            if ($out -notmatch '# fail 0') { Write-Host "--- run $i did not report success"; Write-Host ($out.Substring([Math]::Max(0, $out.Length - 3000))) }
+          }
+          Write-Host "$crashed crash(es) in $i runs"
+        timeout-minutes: 80

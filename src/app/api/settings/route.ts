@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z, ZodError } from "zod";
 import { createAgent, revokeAgent } from "@/lib/agents";
-import { publicSettings, saveDoNotEmail, saveLimits, saveMcpScopes, saveSettings } from "@/lib/settings";
+import { acknowledgeDamaged, publicSettings, saveDoNotEmail, saveLimits, saveMcpScopes, saveSettings } from "@/lib/settings";
 import { mailSettings, transportFor } from "@/lib/email/smtp";
 import { jsonError, messageOf, readJson } from "@/lib/api";
 
@@ -40,7 +40,8 @@ export async function POST(req: Request) {
       if (!revokeAgent(String((body as { id?: unknown }).id ?? ""))) return jsonError("No such agent.", 404);
       return NextResponse.json({ ok: true });
     }
-    if (body.action === "limits") saveLimits((body as { limits?: unknown }).limits);
+    if (body.action === "ack-damaged") acknowledgeDamaged();
+    else if (body.action === "limits") saveLimits((body as { limits?: unknown }).limits);
     else if (body.action === "mcp") saveMcpScopes((body as { mcp?: unknown }).mcp);
     else if (typeof (body as { doNotEmail?: unknown }).doNotEmail === "string") saveDoNotEmail((body as { doNotEmail: string }).doNotEmail);
     else saveSettings(body);

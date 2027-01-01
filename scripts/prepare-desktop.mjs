@@ -14,6 +14,9 @@ rmSync("build", { recursive: true, force: true });
 // Only what the server needs: nothing else that happens to be in the folder.
 mkdirSync(out, { recursive: true });
 for (const name of ["server.js", "package.json", ".next", "node_modules"]) copy(join(".next/standalone", name), join(out, name));
+// Next brings an image library (and its native binaries) even with image optimisation off.
+// Nothing here uses it, so it is not shipped.
+for (const name of ["sharp", "@img"]) rmSync(join(out, "node_modules", name), { recursive: true, force: true });
 cpSync(".next/static", join(out, ".next/static"), { recursive: true });
 cpSync("drizzle", join(out, "drizzle"), { recursive: true });
 cpSync("LICENSE", join(out, "LICENSE"));

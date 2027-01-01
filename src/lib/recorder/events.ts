@@ -52,7 +52,7 @@ export const recordedEventSchema = z.object({
 export type RecordedEvent = z.infer<typeof recordedEventSchema>;
 
 const SENSITIVE_NAME =
-  /(pass|pwd|secret|token|api[-_]?key|otp|one[-_]?time|auth|session|cookie|credit|card|ssn|private)/i;
+  /(pass|pwd|secret|token|api[-_ ]?key|otp|one[-_ ]?time|auth|session|cookie|credit|card|cvv|cvc|security[-_ ]?code|(?<![a-z])pin(?![a-z])|ssn|private)/i;
 
 /**
  * Deterministic, page-side redaction. Runs before any value leaves the browser.
@@ -82,8 +82,24 @@ export const FORBIDDEN_EVENT_KEYS = [
   "headers",
 ];
 
+/**
+ * A very long value or link would make the whole action invalid, and it would vanish from the
+ * recording. Keep the action: the value is asked for when the workflow runs.
+ */
+function dropOversized(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const e = { ...(raw as { value?: unknown; target?: { href?: unknown } }) } as Record<string, unknown> & { value?: unknown; target?: { href?: unknown } };
+  if (typeof e.value === "string" && e.value.length > 10_000) {
+    delete e.value;
+    e.redacted = true;
+    e.redactionReason = "too long to record";
+  }
+  if (typeof e.target?.href === "string" && e.target.href.length > 4000) e.target = { ...e.target, href: undefined };
+  return e;
+}
+
 export function sanitizeEvent(raw: unknown): RecordedEvent {
-  const parsed = recordedEventSchema.safeParse(raw);
+  const parsed = recordedEventSchema.safeParse(dropOversized(raw));
   if (!parsed.success) throw new Error(`Invalid recorded event: ${parsed.error.issues[0]?.message}`);
   const ev = parsed.data;
   // Defensive: strip forbidden keys from evidence payloads.
@@ -94,6 +110,11 @@ export function sanitizeEvent(raw: unknown): RecordedEvent {
   // Addresses can carry session tokens in their query string.
   ev.url = stripSecretParams(ev.url);
   if (ev.target?.href) ev.target.href = stripSecretParams(ev.target.href);
+  // The page decides first, but it is not trusted to: an older or altered recorder may send the value.
+  if (ev.type !== "click" && ev.target && isSensitiveField(ev.target).sensitive) {
+    ev.redacted = true;
+    ev.redactionReason ??= "sensitive field";
+  }
   if (ev.redacted) {
     delete (ev as { value?: string }).value;
   }

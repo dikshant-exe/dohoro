@@ -1,5 +1,5 @@
 import type { WorkflowSpec, WorkflowStep } from "@/lib/workflow/schema";
-import { createReview, hashContent, listReviews } from "@/lib/store";
+import { createReview, hashContent, reviewsFor } from "@/lib/store";
 
 /** What the person is shown, and therefore exactly what their approval covers. */
 function describeAction(step: WorkflowStep, spec: WorkflowSpec, inputs: Record<string, unknown>, url: string, target: string) {
@@ -19,8 +19,8 @@ export async function approvalState(
   url: string,
   target: string,
 ): Promise<"none" | "pending" | "approved" | "rejected"> {
-  const mine = (await listReviews(runId)).filter(
-    (r) => (r.batchItemId ?? null) === batchItemId && r.kind === "structured-change" && r.payload.stepId === step.id,
+  const mine = (await reviewsFor(runId, batchItemId)).filter(
+    (r) => r.kind === "structured-change" && r.payload.stepId === step.id,
   );
   const latest = mine.at(-1);
   if (!latest) return "none";

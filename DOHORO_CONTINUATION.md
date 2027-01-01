@@ -1,5 +1,7 @@
 # Dohoro continuation
 
+> **Historical page.** It describes an earlier stage and is not updated. Current state: [ACCEPTANCE.md](docs/ACCEPTANCE.md).
+
 Baseline: `docs/MASTER_REQUIREMENTS_AUDIT.md`. Version 0.8.1.
 
 ## Done this phase

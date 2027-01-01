@@ -1,5 +1,7 @@
 # Checklist
 
+> **Historical page.** It describes an earlier stage and is not updated. Current state: [ACCEPTANCE.md](docs/ACCEPTANCE.md).
+
 - [x] Workflow schema, persistence, interpreter
 - [x] Sample portal and simulated mailbox
 - [x] Recording: in-app and Chrome extension

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseCsv, preflight, inferColumnType, toCsv } from "../src/lib/csv";
@@ -7,7 +8,7 @@ import { isSensitiveField, sanitizeEvent, locatorsFor } from "../src/lib/recorde
 import { hashContent } from "../src/lib/store";
 import { suggestMapping, applyMapping, duplicateKeyFor } from "../src/lib/preflight";
 import { ATTACHMENT_INDEX, SAMPLE_CSV } from "../src/lib/portal/data";
-import { compileRecording } from "../src/lib/compile";
+import { compileRecording, inferInput } from "../src/lib/compile";
 import { validateRunInput } from "../src/lib/validate";
 
 const inputs = [
@@ -336,5 +337,65 @@ describe("Result export", () => {
   it("quotes values containing commas and quotes", () => {
     const csv = toCsv(["a", "b"], [['x,y', 'say "hi"']]);
     assert.equal(csv, 'a,b\r\n"x,y","say ""hi"""');
+  });
+});
+
+describe("input that cannot be read is reported, not dropped", () => {
+  it("a quote that is never closed is an error on its line", () => {
+    const parsed = parseCsv('a,b\n1,"two\n3,4\n5,6\n');
+    assert.equal(parsed.errors.length, 1);
+    assert.equal(parsed.errors[0]!.line, 2);
+    assert.match(parsed.errors[0]!.message, /never closed/);
+    assert.deepEqual(parseCsv('a,b\n1,"two\nlines"\n').errors, []);
+  });
+
+  it("a broken expected-format pattern cannot be saved", () => {
+    const spec = JSON.parse(readFileSync("examples/invoice-email.dohoro.json", "utf8")).workflows[0];
+    assert.equal(validateSpec(spec).ok, true);
+    spec.inputs[0].pattern = "(unclosed";
+    assert.equal(validateSpec(spec).ok, false);
+  });
+});
+
+describe("dropdowns that sound like attachments", () => {
+  const select = (value: string) => inferInput({ type: "select", value, target: { label: "Document type" } } as never).type;
+
+  it("is an attachment only when the value is one of the sample portal's files", () => {
+    assert.equal(select("INV-1041"), "file-id");
+    assert.equal(select("Passport"), "string");
+  });
+});
+
+describe("what typed data can travel", () => {
+  it("a shared workflow loses what addresses carry, and keeps placeholders", async () => {
+    const { withoutAddressData } = await import("../src/lib/workflow/share");
+    const out = withoutAddressData({
+      url: "https://shop.example/search?q=jane%40private.org&page={{page}}#secret=1",
+      css: 'a[href="/find?name=Jane"]',
+      route: "https://app.example/#/clients?name=Jane",
+      plain: "https://app.example/clients",
+    });
+    assert.equal(out.removed, true);
+    assert.deepEqual(out.value, {
+      url: "https://shop.example/search?page={{page}}",
+      css: 'a[href="/find"]',
+      route: "https://app.example/#/clients",
+      plain: "https://app.example/clients",
+    });
+    assert.equal(withoutAddressData({ url: "https://a.example/x" }).removed, false);
+  });
+
+  it("card security codes and PINs are dropped by the server even if the recorder sent them", () => {
+    for (const nameAttr of ["cvv", "cvc", "card_pin", "PIN", "securityCode", "security code"]) {
+      const event = sanitizeEvent({ seq: 1, type: "fill", ts: new Date().toISOString(), origin: "https://a.example", url: "https://a.example/pay", redacted: false, value: "123", target: { tag: "input", type: "text", nameAttr } });
+      assert.equal(event.redacted, true, nameAttr);
+      assert.equal("value" in event && event.value !== undefined, false, nameAttr);
+    }
+    assert.equal(isSensitiveField({ nameAttr: "shipping_address" }).sensitive, false, "not every word with those letters");
+  });
+
+  it("the browser extension and the server use the same list of sensitive names", () => {
+    const list = (file: string) => /const SENSITIVE(?:_NAME)? =\s*(\/.+\/i);/.exec(readFileSync(file, "utf8"))![1];
+    assert.equal(list("extension/content.js"), list("src/lib/recorder/events.ts"));
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Btn } from "@/components/ui";
 import { call } from "@/lib/client";
 
@@ -11,17 +11,35 @@ export default function Agree() {
   const [needed, setNeeded] = useState(false);
   const [ticked, setTicked] = useState(false);
   const [error, setError] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     call<{ accepted: boolean }>("/api/accept").then((d) => setNeeded(!d.accepted)).catch(() => undefined);
   }, []);
 
   // The terms must stay readable, and the sample portal is what workflows practise on.
-  if (!needed || pathname === "/legal" || pathname.startsWith("/portal")) return null;
+  const shown = needed && pathname !== "/legal" && !pathname.startsWith("/portal");
+  // A modal dialog keeps the keyboard and screen readers inside it until you have answered.
+  useEffect(() => {
+    if (!shown) return;
+    if (!dialog.current?.open) dialog.current?.showModal();
+    // Refusing the key itself: Chromium ignores onCancel on a second Escape and closes anyway.
+    const stay = (e: KeyboardEvent) => e.key === "Escape" && e.preventDefault();
+    window.addEventListener("keydown", stay);
+    return () => window.removeEventListener("keydown", stay);
+  }, [shown]);
+  if (!shown) return null;
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="agree-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-md space-y-4 rounded-lg bg-[var(--card,#fff)] p-6 text-sm shadow-xl">
+    <dialog
+      ref={dialog}
+      aria-labelledby="agree-title"
+      onCancel={(e) => e.preventDefault()}
+      // For any other way of closing it, such as a phone's back gesture, it is opened again.
+      onClose={() => dialog.current?.showModal()}
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-lg bg-[var(--bg-raised)] p-0 text-[var(--ink)] shadow-xl backdrop:bg-black/50"
+    >
+      <div className="space-y-4 p-6 text-sm">
         <h2 id="agree-title" className="text-lg font-semibold">Before you start</h2>
         <ul className="list-disc space-y-1 pl-5">
           <li>Only automate websites and accounts you are allowed to. Some websites forbid it.</li>
@@ -43,6 +61,6 @@ export default function Agree() {
           Agree and continue
         </Btn>
       </div>
-    </div>
+    </dialog>
   );
 }
