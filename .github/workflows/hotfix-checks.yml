@@ -1,0 +1,157 @@
+# Checks only, for this hotfix branch. Publishes, tags and uploads nothing.
+name: Hotfix checks
+on:
+  push:
+    branches: [hotfix/0.8.7-key-loss]
+    paths-ignore: ["docs/**"]
+
+permissions:
+  contents: read
+
+env:
+  # The upgrade and forced-close scripts, at one exact commit of release/dohoro-v1.
+  TOOLS: af9b1a3fcca5c1eb48123bac21461e0fca888c61
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:all
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm ls ws --all
+      - name: Shipped dependencies must have no known advisory
+        run: npm audit --omit=dev
+      - name: Development tools (report only)
+        run: npm audit || true
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, macos-15-intel, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run desktop:dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Start the packaged app
+        shell: bash
+        env:
+          DONEONCE_SMOKE: "1"
+        run: |
+          case "$RUNNER_OS" in
+            Windows) out=$(timeout 120 release/win-unpacked/Dohoro.exe 2>&1 | cat) ;;
+            macOS) out=$(release/mac*/Dohoro.app/Contents/MacOS/Dohoro 2>&1) ;;
+            Linux) sudo apt-get install -y xvfb >/dev/null; out=$(timeout 120 xvfb-run -a release/linux-unpacked/dohoro --no-sandbox 2>&1) ;;
+          esac
+          echo "$out"
+          grep -q "SMOKE Home" <<< "$out"
+      - name: Report the Mac signature (information only)
+        if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict --verbose=2 release/mac*/Dohoro.app 2>&1 || echo "MAC SIGNATURE DOES NOT VERIFY"
+
+  windows-install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: hotfix }
+      - uses: actions/checkout@v7
+        with: { ref: "${{ env.TOOLS }}", path: tools }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Build the hotfix installer
+        working-directory: hotfix
+        shell: bash
+        run: npm ci && npm run desktop:prepare && npx electron-builder --publish never --win nsis
+      - run: npm ci
+        working-directory: tools
+      - name: Download the released installer and check it
+        working-directory: tools
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.8.6 --dir published --pattern Dohoro-Setup-0.8.6.exe --pattern SHA256SUMS.txt
+          cd published && grep 'Dohoro-Setup-0.8.6.exe' SHA256SUMS.txt | sha256sum --check
+      - name: Control - clean install of the released 0.8.6 must lose the key
+        working-directory: tools
+        shell: bash
+        run: |
+          ./published/Dohoro-Setup-0.8.6.exe //S
+          exe="$LOCALAPPDATA/Programs/dohoro/Dohoro.exe"
+          for i in $(seq 60); do [ -f "$exe" ] && break; sleep 2; done; sleep 5
+          node scripts/first-launch-kill.mjs "$exe" | tee control.log || true
+          grep -q "protected at next start: false" control.log
+          "$LOCALAPPDATA/Programs/dohoro/Uninstall Dohoro.exe" //S
+          for i in $(seq 60); do [ -f "$exe" ] || break; sleep 2; done; sleep 5
+        timeout-minutes: 10
+      - name: Clean install of the hotfix, first launches force-closed
+        working-directory: tools
+        shell: bash
+        run: |
+          "$(ls ../hotfix/release/Dohoro-Setup-*.exe)" //S
+          exe="$LOCALAPPDATA/Programs/dohoro/Dohoro.exe"
+          for i in $(seq 60); do [ -f "$exe" ] && break; sleep 2; done; sleep 5
+          node scripts/first-launch-kill.mjs "$exe"
+        timeout-minutes: 10
+      - name: Upgrade from 0.8.6, healthy and already affected
+        working-directory: tools
+        shell: bash
+        env:
+          HEALTHY_ONLY: "1"
+        run: node scripts/upgrade-check.mjs published/Dohoro-Setup-0.8.6.exe "$(ls ../hotfix/release/Dohoro-Setup-*.exe)"
+        timeout-minutes: 20
+
+  # The database library can crash on Windows as a process ends. This repeats the
+  # database tests under a debugger and fails, with the stack, if that happens.
+  database-exit-crash:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2, 3, 4] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Repeat the database tests under the debugger
+        run: |
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          if (-not (Test-Path $cdb)) { throw "No debugger on this runner" }
+          $node = (Get-Command node).Source
+          $crashed = 0; $other = 0
+          $deadline = (Get-Date).AddMinutes(35)
+          $i = 0
+          while ($i -lt 100 -and (Get-Date) -lt $deadline) {
+            $i++
+            $out = & $cdb -g -G -o -hd -xd av -c '.echo CRASHED; |; .exr -1; .ecxr; r; k 60; lm; q' $node node_modules/tsx/dist/cli.mjs --test --test-concurrency=1 tests/unit.test.ts tests/strict.test.ts tests/backup.test.ts 2>&1 | Out-String
+            if ($out -match '(?m)^CRASHED') {
+              Write-Host "--- run $i crashed"
+              Write-Host (($out -split "`n" | Where-Object { $_ -notmatch '^ModLoad|NatVis' }) -join "`n")
+              $crashed++; break
+            }
+            if ($out -notmatch '# fail 0') { $other++; Write-Host "--- run $i did not report success"; Write-Host ($out.Substring([Math]::Max(0, $out.Length - 3000))) }
+          }
+          Write-Host "RESULT: $crashed crash(es), $other other failure(s) in $i runs"
+          if ($crashed -or $other -or $i -eq 0) { exit 1 }
+        timeout-minutes: 45
