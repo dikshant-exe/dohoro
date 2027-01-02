@@ -1,6 +1,6 @@
 # Windows test plan: 0.8.7 key-loss hotfix
 
-Code under test: branch `hotfix/0.8.7-key-loss`, commit `1ff7417d6f2311913b809734881e8640dd953a36`. Baseline: the public 0.8.6 installer.
+Code under test: branch `hotfix/0.8.7-key-loss`, commit `ee9ecd6641e06bee8b6c7e5c9642dbaa4ecb61eb`. Baseline: the public 0.8.6 installer.
 Passing this plan is needed before external testing. It does not by itself make 0.8.7 ready to release.
 
 ## Test environment
@@ -21,7 +21,7 @@ No 0.8.7 installer has been uploaded anywhere.
 ```
 git clone https://github.com/dikshant-exe/dohoro
 cd dohoro
-git checkout 1ff7417d6f2311913b809734881e8640dd953a36
+git checkout ee9ecd6641e06bee8b6c7e5c9642dbaa4ecb61eb
 npm ci
 npm run desktop:dist
 Get-FileHash release\Dohoro-Setup-0.8.7.exe
@@ -93,11 +93,22 @@ Open and close Dohoro 20 times, some with the Dohoro browser open, some right af
 ### 7. Antivirus on
 Repeat cases 1 and 3 with the computer's usual antivirus active. Record which one.
 
-### 8. Restore a backup (expected to fail)
-1. From a healthy case 3, copy the data folder. Download a backup from the app.
-2. Change the do-not-email list, then restore that backup.
+### 8. Back up and restore
+1. From a healthy case 3, upload a made-up file. **Settings, Download backup**.
+2. Change something that is in a backup: add a workflow and upload a second file.
+3. **Restore from a backup file**, choose the download, and check nothing has changed yet. Quit and reopen.
 
-**CI shows this failing on Windows** (`EBUSY` or `EPERM`), on 0.8.6 too. Record the message. Check that the current data is still there after a restart. Do not rely on restore for recovery: keep copies of the data folder.
+**Pass:** the workflows and files are as they were at step 1; passwords, AI key, do-not-email list and website sign-ins are as before; the data folder has a `data\before-restore-…` folder holding what was replaced.
+
+### 9. Restore that cannot be applied
+1. Stage a restore as in case 8, then quit.
+2. Hold the database open with another program: in PowerShell, `$f = [IO.File]::Open("$env:APPDATA\dohoro\data\doneonce.db", 'Open', 'Read', 'ReadWrite')`.
+3. Open Dohoro, check, quit. Then `$f.Close()` and open it again.
+
+**Pass:** at step 3 your current workflows and files are all there (the app does not say the restore failed; `data\logs\app.log` does). After closing the handle, the next start applies the restore.
+
+### 10. Restore with antivirus on
+Repeat case 8 three times with antivirus active. Record any failure message: a scanner briefly holding a new file could still block the step that sets the restore aside.
 
 ## Record for each case
 
