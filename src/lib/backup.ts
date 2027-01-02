@@ -1,7 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { createClient } from "@libsql/client";
 import { db } from "@/db";
 import { sql } from "drizzle-orm";
 import { dataDir } from "@/lib/paths";
@@ -20,6 +19,10 @@ import { pendingDir as pending } from "@/lib/restore";
  */
 const MAGIC = Buffer.from("DHBK1");
 const MAX_BYTES = 500 * 1024 * 1024;
+
+// The uploaded database is checked with Node's own SQLite, which lets go of the file as soon as it is
+// closed. @libsql/client keeps it open until garbage collection, so on Windows it could not be moved.
+const openSqlite = (file: string) => new (process.getBuiltinModule("node:sqlite").DatabaseSync)(file);
 
 export async function createBackup(): Promise<Buffer> {
   const tmp = join(dataDir(), `backup-${Date.now()}.db`);
@@ -93,39 +96,35 @@ export async function stageRestore(blob: Buffer): Promise<{ workflows: number; f
   mkdirSync(join(dir, "files"), { recursive: true });
   const dbPath = join(dir, "doneonce.db");
   writeFileSync(dbPath, entries.find((e) => e.name === "db")!.data);
-  const client = createClient({ url: `file:${dbPath}` });
   let workflows = 0;
   try {
-    const check = await client.execute("PRAGMA integrity_check");
-    if (String(check.rows[0]?.[0]) !== "ok") throw new Error("integrity");
-    // A real Dohoro database has tables and indexes only. Triggers and views could run code on our data.
-    const extra = await client.execute("SELECT name FROM sqlite_master WHERE type IN ('trigger','view') LIMIT 1");
-    if (extra.rows.length) throw new Error("unexpected");
-    workflows = Number((await client.execute("SELECT count(*) AS n FROM workflows")).rows[0]?.[0] ?? 0);
-    // Nothing approved travels with a backup.
-    const versions = await client.execute("SELECT id, spec FROM workflow_versions");
-    for (const row of versions.rows) {
-      let spec: { provenance?: { reviewedAt?: unknown } };
-      try {
-        spec = JSON.parse(String(row[1]));
-      } catch {
-        throw new Error("spec");
+    const database = openSqlite(dbPath);
+    try {
+      const check = database.prepare("PRAGMA integrity_check").all();
+      if (String(check[0]?.integrity_check) !== "ok") throw new Error("integrity");
+      // A real Dohoro database has tables and indexes only. Triggers and views could run code on our data.
+      const extra = database.prepare("SELECT name FROM sqlite_master WHERE type IN ('trigger','view') LIMIT 1").all();
+      if (extra.length) throw new Error("unexpected");
+      workflows = Number(database.prepare("SELECT count(*) AS n FROM workflows").get()?.n ?? 0);
+      // Nothing approved travels with a backup.
+      for (const row of database.prepare("SELECT id, spec FROM workflow_versions").all()) {
+        const spec = JSON.parse(String(row.spec)) as { provenance?: { reviewedAt?: unknown } };
+        if (spec && typeof spec === "object" && spec.provenance && typeof spec.provenance === "object") {
+          delete spec.provenance.reviewedAt;
+          database.prepare("UPDATE workflow_versions SET spec = ? WHERE id = ?").run(JSON.stringify(spec), String(row.id));
+        }
       }
-      if (spec && typeof spec === "object" && spec.provenance && typeof spec.provenance === "object") {
-        delete spec.provenance.reviewedAt;
-        await client.execute({ sql: "UPDATE workflow_versions SET spec = ? WHERE id = ?", args: [JSON.stringify(spec), row[0] as string] });
-      }
+      database.exec("UPDATE review_items SET status = 'pending', approved_hash = NULL, decided_at = NULL WHERE status = 'approved'");
+      database.exec("UPDATE outbox SET status = 'draft', approved_hash = NULL WHERE status = 'approved'");
+      // A send that was in progress has an unknown outcome. It must never be sent again silently.
+      database.exec("UPDATE outbox SET status = 'uncertain' WHERE status = 'sending'");
+    } finally {
+      database.close();
     }
-    await client.execute("UPDATE review_items SET status = 'pending', approved_hash = NULL, decided_at = NULL WHERE status = 'approved'");
-    await client.execute("UPDATE outbox SET status = 'draft', approved_hash = NULL WHERE status = 'approved'");
-    // A send that was in progress has an unknown outcome. It must never be sent again silently.
-    await client.execute("UPDATE outbox SET status = 'uncertain' WHERE status = 'sending'");
   } catch {
-    client.close();
     rmSync(dir, { recursive: true, force: true });
     throw new Error("The database inside that backup is damaged or is not from Dohoro, so it was not used.");
   }
-  client.close();
   let files = 0;
   for (const e of entries.filter((x) => x.name.startsWith("files/"))) {
     writeFileSync(join(dir, "files", e.name.slice(6)), e.data);
