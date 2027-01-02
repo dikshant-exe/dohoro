@@ -124,6 +124,16 @@ jobs:
           HEALTHY_ONLY: "1"
         run: node scripts/upgrade-check.mjs published/Dohoro-Setup-0.8.6.exe "$(ls ../hotfix/release/Dohoro-Setup-*.exe)"
         timeout-minutes: 20
+      - name: Control - the released 0.8.6 cannot restore a backup
+        working-directory: hotfix
+        shell: bash
+        run: node scripts/restore-check.mjs ../tools/published/Dohoro-Setup-0.8.6.exe --expect-refused
+        timeout-minutes: 10
+      - name: Back up and restore in the installed hotfix
+        working-directory: hotfix
+        shell: bash
+        run: node scripts/restore-check.mjs "$(ls release/Dohoro-Setup-*.exe)"
+        timeout-minutes: 10
 
   # The database library can crash on Windows as a process ends. This repeats the
   # database tests under a debugger and fails, with the stack, if that happens.
@@ -193,4 +203,18 @@ jobs:
           fs.writeFileSync("scripts/keep-going.mjs", s);
           JS
           node keep-going.cjs && node scripts/keep-going.mjs
+        timeout-minutes: 30
+
+  # Counts how often the database library alone crashes as a process ends. A measurement: it does not fail.
+  crash-measurement:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node scripts/libsql-exit-repro.mjs 750
         timeout-minutes: 30
